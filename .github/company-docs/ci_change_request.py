@@ -70,6 +70,12 @@ def main():
     revision = (event.get("pull_request", {}).get("head", {}).get("sha") or event.get("after")
                 or subprocess.check_output(["git", "rev-parse", "HEAD"], text=True).strip())
     base = event.get("pull_request", {}).get("base", {}).get("sha") or event.get("before")
+    # A new root has no parent. A repository cutover can still put the old,
+    # unreachable head in the push event. Review the entire new root in that case.
+    if args.event_name == "push" and event.get("forced") and base:
+        lineage = subprocess.check_output(["git", "rev-list", "--parents", "-n", "1", revision], text=True).split()
+        if len(lineage) == 1:
+            base = None
     if base and set(base) != {"0"}:
         command = ["git", "diff", "--name-only", base, revision]
     else:
