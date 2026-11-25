@@ -14,7 +14,7 @@ import urllib.request
 
 def classify(repository, revision, systems, paths, summary):
     docs_paths = ("docs/", "vault/", "briefs/", "evidence/", "plans/", "automation/change-requests/", "rollout/", ".github/company-docs/", ".github/workflows/company-docs.yml")
-    files = {"AGENTS.md", "CLAUDE.md", "README.md", "example.md", "automation/projects.json", ".company-docs.json"}
+    files = {"AGENTS.md", "CLAUDE.md", "README.md", "automation/projects.json", ".company-docs.json"}
     if not re.fullmatch(r"[\w.-]+/[\w.-]+", repository) or not re.fullmatch(r"[0-9a-f]{40,64}", revision):
         raise ValueError("invalid repository/revision")
     systems = sorted(set(systems))
