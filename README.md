@@ -1,10 +1,12 @@
 # Vibestack
 
-**Vibestack is an opt-in Codex skill that takes a request in plain English through planning, implementation, review, release tracking and documentation.** You work in your existing project chat, called **Main**. Main can hand a well-defined piece of work to a second agent, then check the result before reporting back.
+**Vibestack is an opt-in Codex skill that guides your coding chat through planning, implementation, review, release tracking and documentation.** Your project’s registered chat, called **Main**, follows the workflow. Python helpers keep the task state and check evidence. Main uses the host’s tools to assign work, inspect the result and report back.
 
 It’s built for people who ship software with coding agents. You describe the outcome and how you’ll know it works. Main keeps track of the decisions, the evidence and the loose ends you’d otherwise find next week.
 
-**Private community preview.** The original workflow was piloted across six projects, including Vibestack itself. This edition ships the Codex skill, Python helpers, optional hooks and tests. [Setup guide](docs/setup.md) · [Workflow skill](skills/vibeon/SKILL.md) · [Community release design](docs/shareable-release.md)
+**Private community preview.** This edition ships the Codex skill, Python helpers, optional hooks and tests. [Setup guide](docs/setup.md) · [Workflow skill](skills/vibeon/SKILL.md) · [Community release design](docs/shareable-release.md)
+
+**Pilot status on November 25, 2026.** The November 24 field review covered five projects and six registered Main/executor pairs. Vibestack joined as the sixth project the next day. Its own evaluation covered installation and local documentation. At that check its Main was off and had no executor. All six primary installations still used the earlier pilot package. Updating an installed project to the community package takes an explicit upgrade.
 
 ## Why Vibestack
 
@@ -28,7 +30,7 @@ flowchart TD
     V -->|Accepted| C["Check release and docs, then report what is done or pending"]
 ```
 
-For a substantive bug, Main links the GitHub issue to the fix and its acceptance checks. The project’s CI and deployment approvals still apply. For a scheduled job, passing tests, deploying the fix and observing the first successful run are three different facts. Main reports which ones it has verified. [Task closeout](skills/vibeon/references/follow-through.md) · [GitHub issues and delivery](skills/vibeon/references/github-delivery.md)
+For a substantive bug in a GitHub project, Main uses the project’s GitHub tools to link the issue, fix and acceptance checks. The helpers record the evidence and can check the issue state before closeout. The project’s CI and deployment approvals still apply. For a scheduled job, passing tests, deploying the fix and observing the first successful run are three different facts. Main reports which ones it has verified. [Task closeout](skills/vibeon/references/follow-through.md) · [GitHub issues and delivery](skills/vibeon/references/github-delivery.md)
 
 ## Main and executor
 
@@ -39,11 +41,13 @@ For a substantive bug, Main links the GitHub issue to the fix and its acceptance
 | Verification | Inspects the actual change, test output and user-visible result. | Returns the work, the checks it ran and any limitations. |
 | Completion | Reports what shipped, what was documented and what’s still open. | Hands back the result and identifies unfinished work. |
 
-You choose the executor’s model and reasoning level. Main reuses the registered chat across tasks or, on an authorized build, can create one when requested and supported. A model suited to repetitive work can handle a large test or editing pass while Main handles decisions. If a project has multiple pairs, each keeps its own task state and coordinates writes to overlapping files. [Delegation](skills/vibeon/references/delegation.md) · [Multiple pairs](skills/vibeon/references/multiple-pairs.md)
+Substantial, checkable work goes to the selected executor by default. Main records a reason to keep it when a decision is unresolved, the executor is unavailable or a handoff would cost more than the task.
+
+You choose the executor’s model and reasoning level. Main reuses the registered chat across tasks. If a project needs one, Main can create it through the host on an authorized build after you request it and choose the model. The setup helper records the attempt and checks the returned identity. If a project has multiple pairs, each keeps its own task state and coordinates writes to overlapping files. [Delegation](skills/vibeon/references/delegation.md) · [Multiple pairs](skills/vibeon/references/multiple-pairs.md)
 
 ## Explicit activation
 
-Install Vibestack in the project you want to try. It starts off. On first activation, Main reuses existing choices and asks about anything missing, including where documentation lives and which executor model and reasoning level to use. [Setup and removal](docs/setup.md)
+Install Vibestack in the project you want to try. It starts off. Activate it in the registered Main chat. On first activation, Main reuses existing choices and asks about any missing documentation location, executor model or reasoning level. [Setup and removal](docs/setup.md)
 
 | In your Main chat | What happens |
 | --- | --- |
@@ -54,21 +58,21 @@ Install Vibestack in the project you want to try. It starts off. On first activa
 | `/vibeon project` | Return to normal project planning. |
 | `/vibeoff` | End activation and stop new delegation. Main accounts for work already in flight. |
 
-Project style suits multi-step work. Errand style suits requests like `/vibeon errand Fix the broken link on the help page and check that it opens.` The chat keeps that style after the errand, and you give each new task its own scope. Codex’s native skill invocation is `$vibeon`. The optional prompt hook recognizes `/vibeon` as typed text in an existing chat. [Errand workflow](skills/vibeon/references/errands.md)
+Project style suits multi-step work. Errand style suits requests like `/vibeon errand Fix the broken link on the help page and check that it opens.` After an errand, Main returns to planning and keeps errand style selected. A later instruction in ordinary language can authorize an agreed plan. Codex’s native skill invocation is `$vibeon`. In an existing chat, the optional trusted prompt hook recognizes a leading `/vibeon` and points Main to the skill. Main still has to record the requested mode. [Errand workflow](skills/vibeon/references/errands.md)
 
 ## Built around existing skills
 
-Main uses the project’s own skills for debugging, design, testing and review. A short checkpoint records the current task, completed work and next step. With the recovery hook installed and trusted, a resumed chat can pick up the assignment after a restart or context compaction. On a configured Mac, the optional cleaner can remove a task’s registered temporary files seven days after confirmed closeout, once its outputs are saved and its dependencies cleared. [Recovery](skills/vibeon/references/recovery.md) · [Seven-day cleanup](skills/vibeon/references/cleanup.md)
+Main uses the project’s own skills for debugging, design, testing and review. The trusted recovery hook brings a saved checkpoint back into the chat after a restart or context compaction. Before continuing, Main or the executor must reconcile that checkpoint with the latest user instruction, open tasks and the current assignment, then acknowledge the installed release. The field review found a worker resuming an older task, which Main caught during review. On a configured Mac, the optional cleaner can remove a task’s registered temporary files seven days after confirmed closeout, once its outputs are saved and its dependencies cleared. [Recovery](skills/vibeon/references/recovery.md) · [Seven-day cleanup](skills/vibeon/references/cleanup.md)
 
 ## Documentation that follows the work
 
 Each project can keep its living documentation in the repository or in a central workspace it already uses. Vibestack keeps its own [project notes](vault/INDEX.md) in this repository. When behavior changes, Main identifies the affected instructions, the selected executor drafts from the evidence, and Main checks the meaning against the actual result.
 
-Routine updates can publish unattended after review if the project has a configured publisher. Main queues the accepted revision, and the reader copy is checked before the update is marked complete. A new business rule, conflicting evidence or an access change stays pending for a decision. [Documentation workflow](skills/vibeon/references/documentation.md) · [Optional publisher](skills/vibeon/references/publishing.md)
+Project-local Markdown can be verified in place. For unattended publishing, the adapter in this repo takes an accepted Git-backed documentation package and delivers it to a configured Dropbox reader folder. Main queues a reviewed release. A separately configured worker verifies the published bytes, and Main checks the changed instructions in the reader copy. Other destinations follow the project’s own publication process. A new business rule, conflicting evidence or an access change stays pending for a decision. [Documentation workflow](skills/vibeon/references/documentation.md) · [Optional publisher](skills/vibeon/references/publishing.md)
 
 ## Evaluation and existing projects
 
-A task has two questions at the end. Did the change work? Did the agents follow the agreed process? For substantive work, Main records the expected and observed outcome, the version checked, supporting evidence and any rework. Cost estimates include Main, the executor, review and retries. Missing usage stays unknown. A savings claim needs a credible comparison with similar work at the same quality. [Evaluation guide](skills/vibeon/references/evaluation.md)
+A task has two questions at the end. Did the change work? Did the agents follow the agreed process? For substantive work, Main records the expected and observed outcome, the version checked, supporting evidence and any rework. The cost helper calculates from task charges or from usage and rates you supply. A full comparison includes Main, the executor, review and retries. The field evaluation lacked a comparable Main-only baseline and complete task costs, so live savings remain unknown. The maintainer’s weekly pilot review is scheduled separately from project installation. [Evaluation guide](skills/vibeon/references/evaluation.md)
 
 To try Vibestack on an existing project, keep its current skills and release rules, reuse an established executor if you have one, and start with one errand you can verify yourself. Then try a longer task, resume it in the same chat and check whether Main can tell you exactly where it left off. [Adoption and continuity](skills/vibeon/references/adoption.md)
 
