@@ -1,10 +1,10 @@
 # Vibestack
 
-**Vibestack is an opt-in Codex skill that guides your coding chat through planning, implementation, review, release tracking and documentation.** Your project’s registered chat, called **Main**, follows the workflow. Python helpers keep the task state and check evidence. Main uses the host’s tools to assign work, inspect the result and report back.
+**Vibestack is a portable development workflow that takes a request from a plan to a checked result, with one coding agent responsible for the outcome.** That agent, called **Main**, can hand a well-defined task to an executor you choose. Main reviews the work, checks what actually reaches users and keeps the project’s documentation current.
 
 It’s built for people who ship software with coding agents. You describe the outcome and how you’ll know it works. Main keeps track of the decisions, the evidence and the loose ends you’d otherwise find next week.
 
-**Private community preview.** This edition ships the Codex skill, Python helpers, optional hooks and tests. [Setup guide](docs/setup.md) · [Workflow skill](skills/vibeon/SKILL.md) · [Community release design](docs/shareable-release.md)
+**Private community preview.** We’re adapting Vibestack for use on any coding-agent platform. Codex is the first implemented integration. This edition includes its skill, Python helpers, optional hooks and tests. [Set up the Codex pilot](docs/setup.md) · [Codex skill](skills/vibeon/SKILL.md) · [Cross-platform design](docs/shareable-release.md)
 
 **Pilot status on November 25, 2026.** The November 24 field review covered five projects and six registered Main/executor pairs. Vibestack joined as the sixth project the next day. Its own evaluation covered installation and local documentation. At that check its Main was off and had no executor. All six primary installations still used the earlier pilot package. Updating an installed project to the community package takes an explicit upgrade.
 
@@ -43,11 +43,11 @@ For a substantive bug in a GitHub project, Main uses the project’s GitHub tool
 
 Substantial, checkable work goes to the selected executor by default. Main records a reason to keep it when a decision is unresolved, the executor is unavailable or a handoff would cost more than the task.
 
-You choose the executor’s model and reasoning level. Main reuses the registered chat across tasks. If a project needs one, Main can create it through the host on an authorized build after you request it and choose the model. The setup helper records the attempt and checks the returned identity. If a project has multiple pairs, each keeps its own task state and coordinates writes to overlapping files. [Delegation](skills/vibeon/references/delegation.md) · [Multiple pairs](skills/vibeon/references/multiple-pairs.md)
+In the Codex pilot, you choose the executor’s model and reasoning level. Main reuses the registered chat across tasks. If a project needs one, Main can create it through the host on an authorized build after you request it and choose the model. The setup helper records the attempt and checks the returned identity. If a project has multiple pairs, each keeps its own task state and coordinates writes to overlapping files. [Delegation](skills/vibeon/references/delegation.md) · [Multiple pairs](skills/vibeon/references/multiple-pairs.md)
 
 ## Explicit activation
 
-Install Vibestack in the project you want to try. It starts off. Activate it in the registered Main chat. On first activation, Main reuses existing choices and asks about any missing documentation location, executor model or reasoning level. [Setup and removal](docs/setup.md)
+You choose when to start the workflow. In the Codex pilot, install the skill in the project you want to try, then use the commands below in its registered Main chat. It starts off. On first activation, Main reuses existing choices and asks about any missing documentation location, executor model or reasoning level. [Codex setup and removal](docs/setup.md)
 
 | In your Main chat | What happens |
 | --- | --- |
@@ -78,7 +78,9 @@ To try Vibestack on an existing project, keep its current skills and release rul
 
 ## First shareable release
 
-Codex is the working integration today. The proposed portable edition would let each project choose its agent environment, issue tracker, documentation destination and verification tools. Native adapters for other environments still need implementation and testing. You can run the current isolated suite from the repository root with `python3 -B -m unittest discover -s tests`. [Release design and acceptance criteria](docs/shareable-release.md)
+The cross-platform design keeps the same responsibilities for planning, delegation, review and closeout. Each project chooses its models, repository, CI, issue tracker and documentation tools. What varies is how you start the workflow, hand off work and recover context. An integration can use native commands, chat creation and checkpoint hooks where the host provides them. Otherwise those steps need a manual handoff or an explicit note that the capability is unavailable.
+
+Claude Code and other coding-agent platforms are targets for this work. Codex is the only native integration shipped today. You can run its isolated suite from the repository root with `python3 -B -m unittest discover -s tests`. [Release design and acceptance criteria](docs/shareable-release.md)
 
 ## Influences
 

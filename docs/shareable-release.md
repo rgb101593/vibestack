@@ -1,10 +1,12 @@
 # Community edition design
 
+Vibestack is being adapted for use on any coding-agent platform. The shared workflow defines who owns a task, how to delegate it and what evidence is needed to close it. An integration supplies the host-specific way to start the workflow, give work to an executor and recover a saved task. Where the host lacks a capability, document the manual step or mark it unavailable.
+
 A builder gives Main a specific outcome. Main can keep a small task or hand a defined piece of work to a second agent, then checks the result. Each project chooses its executor, issue tracker, documentation source, reader destination and release rules. An update is complete when the instructions readers see agree with the operating evidence.
 
 ## What ships today
 
-The Codex skill supports project and errand modes, explicit activation, task recovery, independent review and evidence recording. The optional publishing adapter needs a compatible release package and a separately configured destination. See the [setup guide](setup.md) and [workflow overview](../README.md).
+Codex is the first implemented integration. Its skill supports project and errand modes, explicit activation, task recovery, independent review and evidence recording. The optional publishing adapter needs a compatible release package and a separately configured Dropbox destination. Claude Code and other coding-agent platforms are targets for future integrations. See the [Codex setup guide](setup.md) and [workflow overview](../README.md).
 
 ## Before a public release
 
