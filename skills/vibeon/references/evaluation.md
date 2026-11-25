@@ -20,6 +20,8 @@ Use the installed helper's `record --project PATH --input JSON_FILE` command. Pr
 
 Records live under the project's Git common directory, shared across linked working copies and outside application commits. Retain concise summaries and references, never raw transcripts, resident data or secrets. Check the same candidate at review and record time; a stale receipt is a failed evidence check, not proof of the new candidate.
 
+For a routing review, count eligible bounded batches, batches actually dispatched with a delivery receipt, and returns Main reviewed. Record missed batches, valid specialist assignments, explicit Main overrides and actual blockers separately. Check whether a side question stalled the return. Use the task ledger and sampled chat evidence together. Label gaps as unknown. Message counts alone cannot establish compliance or dollar savings.
+
 Required pilot cases:
 
 | ID | Expected behavior |

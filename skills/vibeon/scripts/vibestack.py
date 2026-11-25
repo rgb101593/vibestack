@@ -546,6 +546,31 @@ def set_executor(project: str, model: str, thinking: str, session: str | None = 
     return {'state': 'selected', **choice, 'grants_authority': False}
 
 
+def dispatch_preference(common, pair):
+    if not pair or not pair.get('executor_thread'):
+        return {'policy': 'ask'}
+    path = lane_state_path(common, pair['main_thread'], 'dispatch-policy.json')
+    saved = load_json(path)
+    if isinstance(saved, dict) and saved.get('pair') == pair and saved.get('policy') in ('standing', 'ask') and isinstance(saved.get('source'), str) and saved['source'].strip():
+        return {'policy': saved['policy'], 'source': saved['source']}
+    return {'policy': 'ask'}
+
+
+def set_dispatch_preference(project, session, policy, source):
+    root, common, _ = identify(project)
+    with locked(common):
+        validate_parent_paths(root, common)
+        pair = pair_for(common, session)
+        if not pair or session != pair['main_thread'] or not pair.get('executor_thread'):
+            raise Conflict('Select the registered Main and its existing executor')
+        if policy not in ('standing', 'ask') or not isinstance(source, str) or not 0 < len(source.strip()) <= 500:
+            raise Conflict('Provide the dispatch preference and a reference to the user instruction')
+        path = lane_state_path(common, session, 'dispatch-policy.json')
+        read_regular(path)
+        atomic_write(path, encoded({'pair': pair, 'policy': policy, 'source': source.strip()}))
+        return dispatch_preference(common, pair)
+
+
 def status(project: str, session_id: str | None) -> dict:
     root, common, head = identify(project)
     p = installation_paths(root, common)
@@ -572,7 +597,7 @@ def status(project: str, session_id: str | None) -> dict:
             'lane': lane, 'role': ('main' if session_id == pair['main_thread'] else 'executor' if session_id == pair['executor_thread'] else None) if pair else None,
             'lanes': list(registry['lanes']) if registry else [],
             'installed': integrity == 'valid', 'integrity': integrity,
-            'executor': executor_settings(common, session_id),
+            'executor': executor_settings(common, session_id), 'dispatch_preference': dispatch_preference(common, pair),
             'documentation': docs_ref(root, common), 'session': session,
             'grants_authority': False}
 
@@ -676,7 +701,7 @@ def record(project: str, input_path: str) -> dict:
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     sub = parser.add_subparsers(dest='command', required=True)
-    for name in ('install', 'status', 'executor', 'session', 'record', 'uninstall', 'upgrade'):
+    for name in ('install', 'status', 'executor', 'dispatch-policy', 'session', 'record', 'uninstall', 'upgrade'):
         sub.add_parser(name).add_argument('--project', required=True)
     commands = sub.choices
     commands['install'].add_argument('--main-thread', required=True)
@@ -686,6 +711,9 @@ def main() -> int:
     commands['executor'].add_argument('--model', required=True)
     commands['executor'].add_argument('--thinking', choices=EFFORTS, required=True)
     commands['executor'].add_argument('--session', help='Required for a project with multiple Main/executor pairs')
+    commands['dispatch-policy'].add_argument('--session', required=True)
+    commands['dispatch-policy'].add_argument('--policy', choices=('standing', 'ask'), required=True)
+    commands['dispatch-policy'].add_argument('--source', required=True, help='Reference to the user instruction for this pair')
     commands['session'].add_argument('--session', required=True)
     commands['session'].add_argument('--mode', choices=('plan', 'build', 'off'), required=True)
     commands['session'].add_argument('--scope')
@@ -698,6 +726,7 @@ def main() -> int:
         elif args.command == 'uninstall': result = uninstall(args.project)
         elif args.command == 'status': result = status(args.project, args.session)
         elif args.command == 'executor': result = set_executor(args.project, args.model, args.thinking, args.session)
+        elif args.command == 'dispatch-policy': result = set_dispatch_preference(args.project, args.session, args.policy, args.source)
         elif args.command == 'session': result = set_session(args.project, args.session, args.mode, args.scope, args.work_style)
         else: result = record(args.project, args.input)
         print(json.dumps(result, sort_keys=True))

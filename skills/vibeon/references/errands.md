@@ -18,7 +18,7 @@ For substantive errands, keep the small [recovery checkpoint](recovery.md), incl
 
 ## Execute and check
 
-Main handles quick work directly. Use the registered executor, with the saved settings and a bounded packet, when delegation helps with implementation volume, a focused investigation or test execution. Preserve one writer per file and all unrelated work. Do not create or interrupt a chat for an errand.
+Main can make a single simple change with an immediate check. Repeating that change across targets or test cases triggers a fresh routing decision. Honor an existing specialist assignment before editing. Use the registered executor, with the saved settings and a bounded packet, when delegation helps with implementation volume, a focused investigation or test execution. Preserve one writer per file and all unrelated work. Do not create or interrupt a chat for an errand.
 
 When an enrolled errand needs disposable scratch, allocate one managed folder for that task and reuse it, including for small errands; follow the [scratch procedure](cleanup.md). An unenrolled errand proceeds normally.
 

@@ -103,7 +103,11 @@ def mutate(project,session,expected,operation):
             state=operation.get('state')
             if state not in TASK_STATES or not evidence: raise v.Conflict('State needs valid status and evidence')
             if state=='done' and (not task['routing'] or not task['documents']): raise v.Conflict('Record routing and documentation impact before completion')
+            if state == 'done' and task['routing']['route'] == 'executor' and not task.get('packet'):
+                raise v.Conflict('Executor route has no reviewed assignment. Dispatch it or record the actual change of owner first.')
             if state=='done' and task.get('packet') and task['packet']['state']!='reviewed': raise v.Conflict('Reconcile and review outstanding packet first')
+            if state == 'done' and task['routing']['route'] == 'specialist':
+                task['owner_receipt'] = text(operation.get('owner_receipt'), 1000)
             if state=='done' and any(d['state'] not in ('published','not_needed') for d in task['documents'].values()):
                 raise v.Conflict('Documentation remains outstanding; report implementation complete separately')
             if state=='done' and task.get('issue', {}).get('state') == 'open':
@@ -135,8 +139,18 @@ def mutate(project,session,expected,operation):
                              'resolution': text(operation.get('resolution')) if state == 'resolved' else None}
         elif kind=='route':
             route=operation.get('route');reason=text(operation.get('reason'))
-            if route not in ('executor','main_tiny','main_decision','main_unavailable'): raise v.Conflict('Invalid execution route')
+            if route not in ('executor','main_tiny','main_decision','main_unavailable','specialist','user_directed'): raise v.Conflict('Invalid execution route')
+            if route == 'main_tiny' and (type(operation.get('targets')) is not int or operation['targets'] != 1):
+                raise v.Conflict('A tiny task has one target. Record targets=1 or route the batch to its owner.')
+            if route in ('specialist', 'user_directed') and not evidence:
+                raise v.Conflict('Identify the designated owner and the instruction establishing ownership in evidence')
+            if route != 'executor' and task.get('packet') and task['packet']['state'] != 'reviewed':
+                raise v.Conflict('Reconcile the existing executor assignment before changing owners')
             task['routing']={'route':route,'reason':reason,'at':datetime.now(timezone.utc).isoformat()}
+            if route == 'main_tiny':
+                task['routing']['targets'] = 1
+            if evidence:
+                task['routing']['evidence'] = evidence
         elif kind=='assign':
             if task['state'] not in ('open','blocked'): raise v.Conflict('Closed task cannot dispatch')
             if info['session']['mode']!='build': raise v.Conflict('Assignment requires authorized build mode')

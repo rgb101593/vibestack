@@ -1,6 +1,12 @@
 # A bounded assignment
 
-Use the host's native existing-chat message tool only with user authority for that task. Discover its current schema. For the Codex desktop pilot the operation is `send_message_to_thread`; give the registered thread and host, the saved `executor.model` and `executor.thinking` from `status`, and a readable prompt. The executor's reply does not authorize new scope. The skill cannot grant messaging permission that the user has not provided.
+Use the host's existing-chat message tool for scoped work within the user's authorization. A previous explicit instruction for this same pair can cover the handoff. Selecting a model or starting planning alone grants no messaging authority.
+
+On the first useful handoff where coordination permission is unclear, ask whether Main may send bounded work to this registered executor during future authorized builds and errands, or whether to ask each time. For a standing choice, record the actual user instruction with `vibestack.py dispatch-policy --project PROJECT --session MAIN --policy standing --source 'user turn reference'`. Use `--policy ask` to revoke it. The preference is bound to this project, host and pair. A later user restriction takes priority immediately. Explicit permission for this task is sufficient without changing the saved preference. A different worker, specialist, project or external recipient needs its own authority.
+
+Keep one owner per shared browser or writable resource. Give the chosen executor an entire repeatable batch and let Main independently check the return. If a side question arrives while the worker is active, answer it and resume the outstanding wait, review or delivery.
+
+Discover the host messaging tool’s current schema. For the Codex desktop pilot the operation is `send_message_to_thread`; give the registered thread and host, the saved `executor.model` and `executor.thinking` from `status`, and a readable prompt. The executor's reply does not authorize new scope. The skill cannot grant messaging permission that the user has not provided.
 
 Include these facts, omitting irrelevant detail:
 

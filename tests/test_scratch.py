@@ -45,7 +45,7 @@ class ScratchLifecycleTests(unittest.TestCase):
         return json.loads(path.read_text())
 
     def complete_fields(self):
-        self.update('route', route='main_tiny', reason='A bounded fix')
+        self.update('route', route='main_tiny', targets=1, reason='A bounded fix')
         self.update('document', document_id='docs', state='not_needed', evidence=['No reader impact'], next_action='None')
 
     def confirm(self):
@@ -129,7 +129,7 @@ class ScratchLifecycleTests(unittest.TestCase):
     def test_open_task_allows_updates_and_concurrent_supervised_runs(self):
         first = scratch.access(self.root, 'main-1', 'task1', 'allocate')['path']
         with Store(self.store_root).lease(scratch.namespace(self.common, 'main-1'), 'task1'):
-            self.update('route', route='main_tiny', reason='Bounded current work')
+            self.update('route', route='main_tiny', targets=1, reason='Bounded current work')
             self.assertEqual(first, scratch.access(self.root, 'main-1', 'task1', 'allocate')['path'])
             self.assertEqual(0, scratch.access(self.root, 'main-1', 'task1', 'run', ['true']))
             with self.assertRaises(BlockingIOError): self.confirm()
@@ -137,7 +137,7 @@ class ScratchLifecycleTests(unittest.TestCase):
 
     def test_missing_settings_keeps_old_workflow_usable(self):
         with patch.object(scratch, 'read_settings', side_effect=FileNotFoundError):
-            self.update('route', route='main_tiny', reason='Legacy task')
+            self.update('route', route='main_tiny', targets=1, reason='Legacy task')
             self.update('document', document_id='docs', state='not_needed', evidence=['No impact'], next_action='None')
             self.update('state', state='done', evidence=['Verified'])
             self.confirm()

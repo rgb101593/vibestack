@@ -19,6 +19,38 @@ class WorkflowTests(unittest.TestCase):
     def update(self,action,**kw):
         result=w.mutate(self.root,'main-1',self.version,{'action':action,'task_id':'task1',**kw});self.version=result['version'];return result
     def add(self):self.update('add',objective='Fix requested heading',authority='Explicit user request turn1')
+
+    def test_executor_route_requires_delivery_and_specialist_requires_a_return(self):
+        self.add()
+        self.update('document', document_id='help', state='not_needed', evidence=['No procedure change'], next_action='None')
+        self.update('route', route='executor', reason='Repeat one correction over six fixtures')
+        with self.assertRaisesRegex(v.Conflict, 'no reviewed assignment'):
+            self.update('state', state='done', evidence=['Intent to delegate'])
+        with self.assertRaisesRegex(v.Conflict, 'designated owner'):
+            self.update('route', route='specialist', reason='Visual design belongs to the studio')
+        self.update('route', route='specialist', reason='Visual changes belong to the studio', evidence=['Project ownership rule'])
+        with self.assertRaises(v.Conflict):
+            self.update('state', state='done', evidence=['Main checked the change'])
+        result = self.update('state', state='done', evidence=['Main checked the rendered view'], owner_receipt='Studio return on this revision')
+        self.assertEqual(result['tasks']['task1']['owner_receipt'], 'Studio return on this revision')
+
+    def test_batch_cannot_use_tiny_route_and_legacy_routes_still_close(self):
+        self.add()
+        for fields in ({}, {'targets': 6}, {'targets': True}):
+            with self.subTest(fields=fields), self.assertRaisesRegex(v.Conflict, 'one target'):
+                self.update('route', route='main_tiny', reason='Repeat existing rule', **fields)
+        self.update('route', route='main_tiny', targets=1, reason='One direct heading fix')
+        path = self.f.common / 'vibestack/commitments/main-1.json'
+        ledger = json.loads(path.read_text())
+        del ledger['tasks']['task1']['routing']['targets']
+        path.write_text(json.dumps(ledger))
+        self.update('document', document_id='help', state='not_needed', evidence=['No procedure change'], next_action='None')
+        self.update('state', state='done', evidence=['Checked heading'])
+
+    def test_inflight_executor_cannot_be_relabelled(self):
+        self.assign()
+        with self.assertRaisesRegex(v.Conflict, 'existing executor assignment'):
+            self.update('route', route='main_tiny', targets=1, reason='One remaining file')
     def canaries(self):
         return [{'expected_source':'inbox','stored_parent':'inbox','current_parent':'inbox','disposition':'allow','side_effects':False},
                 {'expected_source':'inbox','stored_parent':'archive','current_parent':'archive','disposition':'hold','side_effects':False}]
@@ -65,7 +97,7 @@ class WorkflowTests(unittest.TestCase):
         self.assertEqual('returned',row['tasks']['task1']['packet']['state'])
         self.update('review',evidence=['independent review'])
     def test_documentation_not_complete_at_queue(self):
-        self.add();self.update('route',route='main_tiny',reason='one small heading change')
+        self.add();self.update('route',route='main_tiny', targets=1,reason='one small heading change')
         with self.assertRaises(v.Conflict):self.update('state',state='done',evidence=['app passed'])
         for state in ['needed','drafting','review','accepted','queued']:
             self.update('document',document_id='living-docs',state=state,next_action='Continue documentation',source_revision='a'*40,publication_job='job1',evidence=['receipt'])
@@ -86,7 +118,7 @@ class WorkflowTests(unittest.TestCase):
         with self.assertRaises(v.Conflict):self.add()
 
     def test_business_acceptance_blocks_failure_week_mismatch_and_widening(self):
-        self.add(); self.update('route',route='main_tiny',reason='bounded test')
+        self.add(); self.update('route',route='main_tiny', targets=1,reason='bounded test')
         self.update('document',document_id='docs',state='not_needed',next_action='none',evidence=['no documentation impact'])
         with self.assertRaises(v.Conflict):w.guard_widen(self.root,'main-1','task1')
         checks={key:{'status':'verified','evidence':key+' receipt'} for key in ('transport','content','first_cycle')}
@@ -142,7 +174,7 @@ class WorkflowTests(unittest.TestCase):
         self.assertTrue(w.guard_widen(self.root,'main-1','task1')['eligible'])
 
     def test_deals_requires_read_only_canaries_and_preserves_acted_mismatch(self):
-        self.add();self.update('route',route='main_tiny',reason='bounded test')
+        self.add();self.update('route',route='main_tiny', targets=1,reason='bounded test')
         self.update('document',document_id='docs',state='not_needed',next_action='none',evidence=['no impact'])
         checks={k:{'status':'verified','evidence':k+' inspected'} for k in ('transport','content','outcome','source_history')}
         self.update('acceptance',mode='non_scheduled',category='deals_recovery',checks=checks)
@@ -188,7 +220,7 @@ class WorkflowTests(unittest.TestCase):
 
     def test_declared_business_outcome_requires_acceptance(self):
         self.update('add',objective='Deliver report',authority='user request',business_outcome=True)
-        self.update('route',route='main_tiny',reason='bounded test')
+        self.update('route',route='main_tiny', targets=1,reason='bounded test')
         self.update('document',document_id='docs',state='not_needed',next_action='none',evidence=['no impact'])
         with self.assertRaises(v.Conflict):self.update('state',state='done',evidence=['transport alone'])
 

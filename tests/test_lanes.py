@@ -30,6 +30,20 @@ class LaneTests(unittest.TestCase):
     def build(self, session):
         v.set_session(self.repo, session, 'build', 'Approved test scope', 'project')
 
+    def test_dispatch_preference_is_explicit_revocable_and_bound_to_the_pair(self):
+        self.assertEqual(v.status(self.repo, 'main-server')['dispatch_preference'], {'policy': 'ask'})
+        v.set_dispatch_preference(self.repo, 'main-server', 'standing', 'User instruction for this pair')
+        self.assertEqual(v.status(self.repo, 'main-server')['dispatch_preference']['policy'], 'standing')
+        self.assertEqual(v.status(self.repo, 'main-bugs')['dispatch_preference']['policy'], 'ask')
+        self.assertEqual(v.status(self.repo, 'main-server')['session']['mode'], 'off')
+        with self.assertRaises(v.Conflict):
+            v.set_dispatch_preference(self.repo, 'exec-server', 'standing', 'Worker request')
+        _, common, _ = v.identify(self.repo)
+        other_pair = dict(v.pair_for(common, 'main-server'), executor_thread='other')
+        self.assertEqual(v.dispatch_preference(common, other_pair), {'policy': 'ask'})
+        v.set_dispatch_preference(self.repo, 'main-server', 'ask', 'User revoked standing permission')
+        self.assertEqual(v.status(self.repo, 'main-server')['dispatch_preference']['policy'], 'ask')
+
     def test_identity_selects_own_pair_unknown_never_defaults(self):
         for session, lane, worker in [('main-server','server','exec-server'),('main-bugs','bugs','exec-bugs'),('exec-bugs','bugs','exec-bugs')]:
             s=v.status(self.repo,session);self.assertEqual(s['lane'],lane);self.assertEqual(s['pair']['executor_thread'],worker)

@@ -43,6 +43,23 @@ class CleanupHostTest(unittest.TestCase):
         host.sweep(self.settings, apply=True)
         self.assertEqual(json.loads((self.base / 'last-sweep.json').read_text())['deleted_tasks'], 0)
 
+    def test_home_alias_is_resolved_without_following_a_cleanup_directory_link(self):
+        alias = self.base / 'alias'
+        home = self.base / 'user'
+        home.mkdir()
+        alias.symlink_to(home, target_is_directory=True)
+        env = dict(os.environ, HOME=str(alias), PYTHONPATH=str(Path(host.__file__).parent))
+        command = [sys.executable, '-B', '-c',
+                   'import cleanup_host as h; import scratch; print(h.BASE); print(scratch.configured_store("/project/.git", "main"))']
+        result = subprocess.run(command, env=env, text=True, capture_output=True, check=True)
+        configured = home / 'Library/Application Support/Vibestack Cleanup'
+        self.assertEqual(result.stdout.splitlines(), [str(configured), 'None'])
+        configured.parent.mkdir(parents=True)
+        configured.symlink_to(self.base, target_is_directory=True)
+        result = subprocess.run(command, env=env, text=True, capture_output=True)
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn('canonical path', result.stderr)
+
     def test_config_refuses_symlinks_and_broad_permissions(self):
         target = self.base / 'real'
         target.write_bytes(b'{}')

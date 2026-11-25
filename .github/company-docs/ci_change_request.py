@@ -81,10 +81,10 @@ def main():
     else:
         command = ["git", "diff-tree", "--root", "--first-parent", "-m", "--no-commit-id", "--name-only", "-r", revision]
     paths = subprocess.check_output(command, text=True, timeout=30).splitlines()
-    if repository != config["source_repository"]:
-        raise ValueError("project repository mapping does not match CI repository")
     record = classify(repository, revision, config["system_ids"], paths, "Review source changes and deployment evidence before updating documentation")
-    if args.persist and args.event_name in {"push", "release", "workflow_dispatch"} and record["status"] == "pending":
+    # A fork gets its own impact artifact. Issue creation belongs to the
+    # repository that explicitly configured this documentation mapping.
+    if args.persist and repository == config["source_repository"] and args.event_name in {"push", "release", "workflow_dispatch"} and record["status"] == "pending":
         url, created = persist_issue(record, os.environ["GITHUB_TOKEN"])
         record.update({"issue_url": url, "issue_created": created})
     Path(args.output).write_text(json.dumps(record, indent=2) + "\n")

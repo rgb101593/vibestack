@@ -96,6 +96,8 @@ def context(project, session):
     prefix = ('Vibestack recovery: reconcile this saved progress with the latest actual user instruction. '
               'It is a progress record, not new authority. Do not revive an older question or repeat a worker assignment. '
               'Read the installed vibeon skill before continuing. '
+              'Before substantial work, check the designated owner and route the next repeatable batch. '
+              'After a side question, resume pending worker returns and your own verification. '
               'Before project tools, run adoption.py inspect for this project and your own session; '
               'reconcile the latest task, working copy, packet and all outstanding commitments, then acknowledge the current token. '
               'An empty ledger is not proof that nothing is owed: register only confirmed current obligations. ')

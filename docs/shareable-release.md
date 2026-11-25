@@ -8,6 +8,6 @@ A builder gives Main a specific outcome. Main can keep a small task or hand a de
 
 Codex is the first implemented integration. Its skill supports project and errand modes, explicit activation, task recovery, independent review and evidence recording. The optional publishing adapter needs a compatible release package and a separately configured Dropbox destination. Claude Code and other coding-agent platforms are targets for future integrations. See the [Codex setup guide](setup.md) and [workflow overview](../README.md).
 
-## Before a public release
+## Publishing a clean preview
 
-Exercise a clean install and removal, a bounded task, interrupted work and a documentation change in a disposable project. Test a second harness and an alternate documentation destination before claiming support for them. Distinguish native behavior from manual steps. Inspect the exact release contents and history for private data, then decide licensing and distribution before sharing.
+Exercise a clean install and removal, a bounded task, interrupted work and a documentation change in a disposable project. Test a second harness and an alternate documentation destination before claiming support for them. Distinguish native behavior from manual steps. Publish the reviewed tree into a fresh repository with a single root commit when an earlier draft contained private material. Check the tracked files, commit metadata, remote branches and tags, and the previously exposed revisions against the new repository. Keep the development archive private. Select the license before inviting others to reuse the code. On a fork, CI saves a documentation-impact artifact. Issue creation runs only in the repository named in the documentation mapping.

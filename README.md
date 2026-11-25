@@ -4,9 +4,11 @@
 
 It’s built for people who ship software with coding agents. You describe the outcome and how you’ll know it works. Main keeps track of the decisions, the evidence and the loose ends you’d otherwise find next week.
 
-**Private community preview.** We’re adapting Vibestack for use on any coding-agent platform. Codex is the first implemented integration. This edition includes its skill, Python helpers, optional hooks and tests. [Set up the Codex pilot](docs/setup.md) · [Codex skill](skills/vibeon/SKILL.md) · [Cross-platform design](docs/shareable-release.md)
+**Codex preview.** We’re adapting Vibestack for use on any coding-agent platform. Codex is the first implemented integration. This edition includes its skill, Python helpers, optional hooks and tests. [Set up the Codex pilot](docs/setup.md) · [Codex skill](skills/vibeon/SKILL.md) · [Cross-platform design](docs/shareable-release.md)
 
-**Pilot status on November 25, 2026.** The November 24 field review covered five projects and six registered Main/executor pairs. Vibestack joined as the sixth project the next day. Its own evaluation covered installation and local documentation. At that check its Main was off and had no executor. All six primary installations still used the earlier pilot package. Updating an installed project to the community package takes an explicit upgrade.
+## Try one errand
+
+[Set up the Codex pilot](docs/setup.md) in a disposable project with a broken link. In its registered Main chat, try `$vibeon errand Fix the broken link on the help page and check that it opens.` Main should fix the link, open the destination and tell you what it verified.
 
 ## Why Vibestack
 
@@ -71,6 +73,8 @@ Each project can keep its living documentation in the repository or in a central
 Project-local Markdown can be verified in place. For unattended publishing, the adapter in this repo takes an accepted Git-backed documentation package and delivers it to a configured Dropbox reader folder. Main queues a reviewed release. A separately configured worker verifies the published bytes, and Main checks the changed instructions in the reader copy. Other destinations follow the project’s own publication process. A new business rule, conflicting evidence or an access change stays pending for a decision. [Documentation workflow](skills/vibeon/references/documentation.md) · [Optional publisher](skills/vibeon/references/publishing.md)
 
 ## Evaluation and existing projects
+
+**Pilot status on November 25, 2026.** The November 24 field review covered five projects and six registered Main/executor pairs. Vibestack joined as the sixth project the next day. Its own evaluation covered installation and local documentation. At that check its Main was off and had no executor. All six primary installations still used the earlier pilot package. Updating an installed project to the community package takes an explicit upgrade.
 
 A task has two questions at the end. Did the change work? Did the agents follow the agreed process? For substantive work, Main records the expected and observed outcome, the version checked, supporting evidence and any rework. The cost helper calculates from task charges or from usage and rates you supply. A full comparison includes Main, the executor, review and retries. The field evaluation lacked a comparable Main-only baseline and complete task costs, so live savings remain unknown. The maintainer’s weekly pilot review is scheduled separately from project installation. [Evaluation guide](skills/vibeon/references/evaluation.md)
 

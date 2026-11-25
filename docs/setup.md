@@ -1,6 +1,6 @@
 # Try the Codex pilot
 
-Start in a disposable Git working copy with an initial commit, macOS or Linux, Python 3 and a Codex Main chat for that folder. Run the following in a terminal from the Vibestack checkout. Set the path to your test project and provide the actual ID of its Main chat.
+Start in a disposable Git working copy with an initial commit, macOS or Linux, Python 3 and a Codex Main chat for that folder. Run the following in a terminal from the Vibestack checkout. Open a Main chat in the test project and ask it to return its own chat ID from the host or by running `printenv CODEX_THREAD_ID` in that chat’s command environment. Paste the ID it reports in place of `YOUR_MAIN_CHAT_ID` below. A separate terminal can lack that variable. Replace `/path/to/test-project` with the absolute path to your disposable repository.
 
 ```sh
 python3 -B skills/vibeon/scripts/vibestack.py install --project /path/to/test-project --main-thread YOUR_MAIN_CHAT_ID
@@ -15,6 +15,8 @@ python3 -B skills/vibeon/scripts/recovery.py install --project /path/to/test-pro
 ```
 
 Review the hooks in the host and enable the ones you trust. Reload the host if it has cached its skill list. The native skill invocation is `$vibeon`. The project prompt router also recognizes `/vibeon` as literal chat text.
+
+For a first test, use a disposable project whose help page contains a broken local link with a known destination. In its registered Main chat, send `$vibeon errand Fix the broken link on the help page and check that it opens.` Expect one corrected link, an actual destination check and a return to planning.
 
 In Main, enter `/vibeon` to plan a task. On first use, Main asks about missing documentation and executor choices. Choose an existing project or shared documentation location and, when using an executor, a model supported by the host. Use `/vibeon build` with an agreed scope or `/vibeon errand` followed by a small change. Enter `/vibeoff` to stop. If a hook or executor is unavailable, Main should say which step still needs attention.
 

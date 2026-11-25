@@ -19,7 +19,7 @@ from datetime import datetime, timezone
 from scratch_store import Store, UnsafeStoreError
 
 LABEL = 'org.vibestack.cleanup'
-BASE = Path.home() / 'Library/Application Support/Vibestack Cleanup'
+BASE = Path.home().resolve() / 'Library/Application Support/Vibestack Cleanup'
 SETTINGS = BASE / 'settings.json'
 
 
@@ -134,7 +134,7 @@ def install(projects, root=None):
         raise ValueError('Host setup requires a macOS login session')
     enrolled = enrolled_projects(projects)
     base = private_dir(BASE, create=True)
-    agents = Path.home() / 'Library/LaunchAgents'
+    agents = Path.home().resolve() / 'Library/LaunchAgents'
     agents.mkdir(exist_ok=True)
     if agents.resolve() != agents or agents.stat().st_uid != os.getuid():
         raise ValueError('Unexpected LaunchAgents directory')

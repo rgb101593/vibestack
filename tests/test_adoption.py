@@ -79,7 +79,7 @@ class AdoptionTests(unittest.TestCase):
             nonlocal version
             result=w.mutate(self.root,'main-1',version,{'task_id':'bug',**op});version=result['version']
         update(action='add',objective='Fix regression',authority='user request')
-        update(action='route',route='main_tiny',reason='one-line fix')
+        update(action='route',route='main_tiny', targets=1,reason='one-line fix')
         update(action='document',document_id='docs',state='not_needed',next_action='none',evidence=['no documented behavior change'])
         update(action='issue',url='https://github.com/example/repo/issues/1',state='open',evidence=['issue created'])
         with self.assertRaises(v.Conflict):update(action='state',state='done',evidence=['tests pass'])

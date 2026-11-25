@@ -22,7 +22,7 @@ def inspect(project, session):
                    and row['packet']['state'] in ('pending', 'sent', 'uncertain', 'running', 'returned')] if info['role'] == 'executor' else []
     snapshot = {'release': info['release'], 'worktree': info['worktree'],
                 'revision': info['head'], 'session': session, 'role': info['role'],
-                'pair': info['pair'], 'executor': info['executor'],
+                'pair': info['pair'], 'executor': info['executor'], 'dispatch_preference': info['dispatch_preference'],
                 'documentation': info['documentation'], 'state': state,
                 'ledger_version': ledger['version'], 'registered_assignments': assignments}
     mapping = info['documentation'].get('path')
