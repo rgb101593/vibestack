@@ -8,7 +8,7 @@ It’s built for people who ship software with coding agents. You describe the o
 
 ## Try one errand
 
-[Set up the Codex pilot](docs/setup.md) in a disposable project with a broken link. In its registered Main chat, try `$vibeon errand Fix the broken link on the help page and check that it opens.` Main should fix the link, open the destination and tell you what it verified.
+[Set up the Codex pilot](docs/setup.md) in a throwaway project that has one broken local help link, then send `$vibeon errand Fix the broken help link and check that it opens.` in your registered Main chat. You should get back a short report naming the file it changed, the corrected link target, and a check showing the help page now opens without an error.
 
 ## Why Vibestack
 
@@ -43,7 +43,7 @@ For a substantive bug in a GitHub project, Main uses the project’s GitHub tool
 | Verification | Inspects the actual change, test output and user-visible result. | Returns the work, the checks it ran and any limitations. |
 | Completion | Reports what shipped, what was documented and what’s still open. | Hands back the result and identifies unfinished work. |
 
-Substantial, checkable work goes to the selected executor by default. Main records a reason to keep it when a decision is unresolved, the executor is unavailable or a handoff would cost more than the task.
+Main sends repeatable batches, tests and docs drafting to your selected executor. When a specialist is designated, that specialist owns their part. Main keeps one-step fixes and independently reviews delegated work. You can approve scoped handoffs to that same executor ahead of time.
 
 In the Codex pilot, you choose the executor’s model and reasoning level. Main reuses the registered chat across tasks. If a project needs one, Main can create it through the host on an authorized build after you request it and choose the model. The setup helper records the attempt and checks the returned identity. If a project has multiple pairs, each keeps its own task state and coordinates writes to overlapping files. [Delegation](skills/vibeon/references/delegation.md) · [Multiple pairs](skills/vibeon/references/multiple-pairs.md)
 
