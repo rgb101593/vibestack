@@ -1,0 +1,173 @@
+import json
+import tempfile
+from pathlib import Path
+import sys
+import unittest
+from unittest.mock import patch
+
+import test_vibestack
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / 'skills/vibeon/scripts'))
+import vibestack as v
+import workflow as w
+import scratch
+from scratch_store import Store
+
+
+class ScratchLifecycleTests(unittest.TestCase):
+    def setUp(self):
+        self.fixture = test_vibestack.VibestackTests()
+        self.fixture.setUp()
+        self.root = str(self.fixture.repo)
+        v.install(self.root, 'main-1', 'worker-1', 'local')
+        v.set_session(self.root, 'main-1', 'build', 'Current user request')
+        self.temp = tempfile.TemporaryDirectory()
+        self.store_root = Path(self.temp.name).resolve() / 'scratch'
+        Store(self.store_root).init_root()
+        self.common = v.identify(self.root)[1]
+        self.settings = {'version': 1, 'root': str(self.store_root), 'projects': {str(self.common): ['main-1']}}
+        self.settings_patch = patch.object(scratch, 'read_settings', return_value=self.settings)
+        self.settings_patch.start()
+        self.version = 0
+        self.update('add', objective='Requested fix', authority='Current user request')
+
+    def tearDown(self):
+        self.settings_patch.stop()
+        self.temp.cleanup()
+        self.fixture.tearDown()
+
+    def update(self, action, **fields):
+        ledger = w.mutate(self.root, 'main-1', self.version, {'action': action, 'task_id': 'task1', **fields})
+        self.version = ledger['version']
+        return ledger
+
+    def state(self):
+        path = self.store_root / 'state' / scratch.namespace(self.common, 'main-1') / 'task1.json'
+        return json.loads(path.read_text())
+
+    def complete_fields(self):
+        self.update('route', route='main_tiny', reason='A bounded fix')
+        self.update('document', document_id='docs', state='not_needed', evidence=['No reader impact'], next_action='None')
+
+    def confirm(self):
+        self.update('scratch_confirm', outputs_durable=True, no_dependent_worker=True,
+                    no_pending_publication=True, evidence=['Outputs and obligations checked'])
+
+    def test_done_then_confirm_and_reopen_disarms(self):
+        path = Path(scratch.access(self.root, 'main-1', 'task1', 'allocate')['path'])
+        (path / 'temp.txt').write_text('temporary')
+        self.complete_fields()
+        self.update('state', state='done', evidence=['Verified'])
+        self.assertIsNone(self.state()['closed_at'])
+        self.confirm()
+        self.assertIsNotNone(self.state()['closed_at'])
+        self.update('state', state='open', evidence=['New authorized work'])
+        self.assertIsNone(self.state()['closed_at'])
+        self.assertNotIn('scratch_confirmation', w.read(self.root, 'main-1')['tasks']['task1'])
+
+    def test_confirm_before_done_and_new_obligation_disarms(self):
+        scratch.access(self.root, 'main-1', 'task1', 'allocate')
+        self.complete_fields()
+        self.confirm()
+        self.update('state', state='done', evidence=['Verified'])
+        self.assertIsNotNone(self.state()['closed_at'])
+        self.update('document', document_id='new-doc', state='needed', evidence=['New documentation impact'], next_action='Draft')
+        self.assertIsNone(self.state()['closed_at'])
+        with self.assertRaises(v.Conflict): self.confirm()
+
+    def test_legacy_is_not_allocated_by_updates(self):
+        self.complete_fields()
+        self.update('state', state='done', evidence=['Verified'])
+        self.confirm()
+        self.assertEqual([], list((self.store_root / 'tasks').iterdir()))
+
+    def test_executor_only_assigned_packet_and_main_scope(self):
+        with self.assertRaises(v.Conflict): scratch.access(self.root, 'worker-1', 'task1', 'run', ['true'])
+        scratch.access(self.root, 'main-1', 'task1', 'allocate')
+        self.update('route', route='executor', reason='Bounded execution')
+        v.set_executor(self.root, 'gpt-6.1-terra', 'ultra')
+        self.update('assign', packet_id='packet1', worktree=self.root)
+        with self.assertRaises(v.Conflict): scratch.access(self.root, 'worker-1', 'task1', 'run', ['true'])
+        self.update('packet_state', packet_id='packet1', state='uncertain')
+        with self.assertRaises(v.Conflict): scratch.access(self.root, 'worker-1', 'task1', 'run', ['true'])
+        self.update('packet_state', packet_id='packet1', state='sent', evidence=['Native delivery receipt'])
+        self.assertEqual(0, scratch.access(self.root, 'worker-1', 'task1', 'run', ['true']))
+        v.set_session(self.root, 'main-1', 'plan', None)
+        with self.assertRaises(v.Conflict): scratch.access(self.root, 'worker-1', 'task1', 'run', ['true'])
+        v.set_session(self.root, 'main-1', 'build', 'Current user request')
+        with self.assertRaises(v.Conflict): scratch.access(self.root, 'worker-1', 'task1', 'allocate')
+        v.set_session(self.root, 'main-1', 'plan', None)
+        with self.assertRaises(v.Conflict): scratch.access(self.root, 'main-1', 'task1', 'allocate')
+
+    def test_keep_survives_reopen_and_requires_explicit_release(self):
+        scratch.access(self.root, 'main-1', 'task1', 'allocate')
+        scratch.access(self.root, 'main-1', 'task1', 'keep')
+        self.complete_fields(); self.confirm()
+        self.update('state', state='done', evidence=['Verified'])
+        self.assertTrue(self.state()['kept'])
+        self.update('state', state='open', evidence=['Continued'])
+        self.assertTrue(self.state()['kept'])
+        scratch.access(self.root, 'main-1', 'task1', 'release')
+        self.assertFalse(self.state()['kept'])
+        self.assertIsNone(self.state()['closed_at'])
+
+    def test_live_command_lease_blocks_confirmation_without_ledger_change(self):
+        scratch.access(self.root, 'main-1', 'task1', 'allocate')
+        self.complete_fields()
+        with Store(self.store_root).lease(scratch.namespace(self.common, 'main-1'), 'task1'):
+            with self.assertRaises(BlockingIOError): self.confirm()
+        self.assertNotIn('scratch_confirmation', w.read(self.root, 'main-1')['tasks']['task1'])
+        self.confirm()
+
+    def test_repeated_confirm_does_not_extend_retention(self):
+        scratch.access(self.root, 'main-1', 'task1', 'allocate')
+        self.complete_fields(); self.confirm()
+        self.update('state', state='done', evidence=['Verified'])
+        first_closed_at = self.state()['closed_at']
+        self.confirm()
+        self.assertEqual(first_closed_at, self.state()['closed_at'])
+
+    def test_open_task_allows_updates_and_concurrent_supervised_runs(self):
+        first = scratch.access(self.root, 'main-1', 'task1', 'allocate')['path']
+        with Store(self.store_root).lease(scratch.namespace(self.common, 'main-1'), 'task1'):
+            self.update('route', route='main_tiny', reason='Bounded current work')
+            self.assertEqual(first, scratch.access(self.root, 'main-1', 'task1', 'allocate')['path'])
+            self.assertEqual(0, scratch.access(self.root, 'main-1', 'task1', 'run', ['true']))
+            with self.assertRaises(BlockingIOError): self.confirm()
+        self.assertIsNone(self.state()['closed_at'])
+
+    def test_missing_settings_keeps_old_workflow_usable(self):
+        with patch.object(scratch, 'read_settings', side_effect=FileNotFoundError):
+            self.update('route', route='main_tiny', reason='Legacy task')
+            self.update('document', document_id='docs', state='not_needed', evidence=['No impact'], next_action='None')
+            self.update('state', state='done', evidence=['Verified'])
+            self.confirm()
+
+    def test_namespaces_are_bound_to_both_common_and_main(self):
+        self.assertNotEqual(scratch.namespace(self.common, 'main-1'), scratch.namespace(self.common, 'main-2'))
+        self.assertNotEqual(scratch.namespace(self.common, 'main-1'), scratch.namespace(self.common / 'other', 'main-1'))
+
+    def test_completed_retention_release_requires_new_confirmation(self):
+        scratch.access(self.root, 'main-1', 'task1', 'allocate')
+        self.complete_fields(); self.confirm()
+        self.update('state', state='done', evidence=['Verified'])
+        scratch.access(self.root, 'main-1', 'task1', 'keep')
+        scratch.access(self.root, 'main-1', 'task1', 'release')
+        self.assertNotIn('scratch_confirmation', w.read(self.root, 'main-1')['tasks']['task1'])
+        self.assertIsNone(self.state()['closed_at'])
+        self.version = w.read(self.root, 'main-1')['version']
+        self.confirm()
+        self.assertIsNotNone(self.state()['closed_at'])
+
+    def test_valid_dotted_task_id_is_supported(self):
+        row = w.mutate(self.root, 'main-1', self.version, {'action':'add', 'task_id':'task.v1', 'objective':'Scoped change', 'authority':'User request'})
+        path = scratch.access(self.root, 'main-1', 'task.v1', 'allocate')['path']
+        self.assertTrue(Path(path).is_dir())
+        w.mutate(self.root, 'main-1', row['version'], {'action':'state', 'task_id':'task.v1', 'state':'open', 'evidence':['continuing']})
+
+    def test_unenrolled_cannot_allocate(self):
+        self.settings['projects'] = {}
+        with self.assertRaises(v.Conflict): scratch.access(self.root, 'main-1', 'task1', 'allocate')
+        self.assertEqual([], list((self.store_root / 'tasks').iterdir()))
+
+
+if __name__ == '__main__': unittest.main()

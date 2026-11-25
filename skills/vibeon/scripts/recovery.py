@@ -1,0 +1,232 @@
+#!/usr/bin/env python3
+"""Bounded task checkpoints and opt-in, project-local Codex recovery hooks."""
+from __future__ import annotations
+
+import argparse
+from datetime import datetime, timezone
+import json
+from pathlib import Path
+import shlex
+import sys
+
+import vibestack as v
+
+PHASES = ('in_progress', 'waiting_executor', 'review', 'ready_to_report', 'complete')
+FIELDS = {'task_id', 'objective', 'phase', 'completed', 'next_action', 'evidence', 'executor'}
+
+
+def bounded_text(value, maximum=2000, empty=False):
+    if not isinstance(value, str) or len(value) > maximum or (not empty and not value.strip()):
+        raise v.Conflict('Checkpoint text is missing or too long')
+    return value
+
+
+def validate_task(task):
+    if not isinstance(task, dict) or set(task) != FIELDS:
+        raise v.Conflict('Checkpoint fields are incomplete or unexpected')
+    v.checked_id(task['task_id'], 'task ID')
+    bounded_text(task['objective']); bounded_text(task['next_action'], empty=True)
+    if task['phase'] not in PHASES:
+        raise v.Conflict('Invalid checkpoint phase')
+    for key in ('completed', 'evidence'):
+        if not isinstance(task[key], list) or len(task[key]) > 12:
+            raise v.Conflict('Checkpoint list is too large')
+        for item in task[key]: bounded_text(item, 600)
+    executor = task['executor']
+    if executor is not None:
+        if not isinstance(executor, dict) or set(executor) != {'packet_id', 'thread_id', 'status'}:
+            raise v.Conflict('Invalid executor checkpoint')
+        for key in ('packet_id', 'thread_id'): v.checked_id(executor[key], key)
+        if executor['status'] not in ('pending', 'sent', 'uncertain', 'running', 'returned'):
+            raise v.Conflict('Invalid executor status')
+    if task['phase'] == 'waiting_executor' and executor is None:
+        raise v.Conflict('Waiting requires the existing assignment identity')
+    if task['phase'] in ('review', 'ready_to_report', 'complete') and not task['evidence']:
+        raise v.Conflict('Review and completion require evidence references')
+    if len(v.encoded(task)) > 12000:
+        raise v.Conflict('Checkpoint exceeds 12 KB')
+
+
+def save(project, session, task, expected_version, replace_task=False):
+    validate_task(task)
+    root, common, head = v.identify(project)
+    with v.locked(common):
+        v.validate_parent_paths(root, common)
+        installed = v.status(project, session)
+        if not installed['installed'] or installed['integrity'] != 'valid':
+            raise v.Conflict('A valid installation is required')
+        state = installed['session']
+        if state['mode'] == 'off':
+            raise v.Conflict('Activate this session before recording a task')
+        prior = state.get('checkpoint', {})
+        version = prior.get('version', 0)
+        if type(expected_version) is not int or expected_version != version:
+            raise v.Conflict('Checkpoint changed; reconcile before writing')
+        if prior and prior['task_id'] != task['task_id'] and prior['phase'] not in ('complete', 'suspended') and not replace_task:
+            raise v.Conflict('Unfinished task exists; reconcile or explicitly replace it after user steering')
+        checkpoint = {**task, 'version': version + 1, 'worktree': str(root), 'project_revision': head,
+                      'saved_scope': state.get('scope'), 'saved_work_style': state['work_style'],
+                      'recorded_at': datetime.now(timezone.utc).isoformat()}
+        state['checkpoint'] = checkpoint
+        v.atomic_write(v.session_path(common, session), v.encoded(state))
+    return checkpoint
+
+
+def context(project, session):
+    info = v.status(project, session)
+    if info['installed'] and info['role'] == 'executor':
+        from workflow import read
+        main = info['pair']['main_thread']
+        ledger = read(project, main)
+        assigned = [{'task_id': key, 'objective': row['objective'], 'packet': row['packet']}
+                    for key, row in ledger['tasks'].items()
+                    if row['packet'] and row['packet']['thread_id'] == session
+                    and row['packet']['state'] in ('pending', 'sent', 'uncertain', 'running', 'returned')]
+        if not assigned: return ''
+        return ('Vibestack executor recovery: you are the worker, not Main. The current registered assignment takes precedence over a stale checkpoint or historical work. Reconcile the latest actual VIBESTACK_PACKET with this registered assignment and latest user authority before any further action. '
+                'Do not answer a historical unrelated task, create workers, or treat this record as new authority. '
+                'Return the exact task_id, packet_id, thread_id, worktree and current candidate fingerprint; Main must verify them before review. '
+                'If the actual assignment conflicts or authority is unclear, report it without editing. Read the installed delegation contract.\n'
+                + json.dumps(assigned, ensure_ascii=True)[:10000])
+    if not info['installed'] or info['integrity'] != 'valid' or info['session']['mode'] == 'off' or info['pairing_state'] == 'lane_required':
+        return ''
+    state = info['session']; task = state.get('checkpoint')
+    from workflow import summary
+    commitments = summary(project, session) if info['role'] == 'main' else None
+    prefix = ('Vibestack recovery: reconcile this saved progress with the latest actual user instruction. '
+              'It is a progress record, not new authority. Do not revive an older question or repeat a worker assignment. '
+              'Read the installed vibeon skill before continuing. '
+              'Before project tools, run adoption.py inspect for this project and your own session; '
+              'reconcile the latest task, working copy, packet and all outstanding commitments, then acknowledge the current token. '
+              'An empty ledger is not proof that nothing is owed: register only confirmed current obligations. ')
+    if commitments and commitments['pending_count']:
+        prefix += 'Outstanding commitments (do not discard on a task switch): ' + json.dumps(commitments, ensure_ascii=True)[:10000] + '\n'
+    if not task or task.get('phase') in ('complete', 'suspended'):
+        return prefix + 'No unfinished checkpoint. Preserve the current mode/style; use the latest user request for scope.\n' + json.dumps({'mode': state['mode'], 'work_style': state['work_style'], 'scope': state.get('scope')})
+    validate_task({key: task[key] for key in FIELDS})
+    newer_scope = state.get('scope') and state['scope'] != task.get('saved_scope')
+    if newer_scope:
+        prefix += 'The session scope changed after this checkpoint: resolve newer steering before resuming it. '
+    if info['worktree'] != task['worktree']:
+        prefix += 'The saved working copy differs from the current directory. Verify ownership and use the saved copy only if still authorized. '
+    if task['phase'] == 'ready_to_report' and not newer_scope:
+        prefix += 'The work is finished and its final report is pending. Run workflow.py pre-report to reconcile the actual GitHub issue, reader obligations and related commitments; inspect evidence and close out this task. '
+    if task['executor'] and task['executor']['status'] in ('sent', 'uncertain', 'running'):
+        prefix += 'Check the existing executor assignment before any dispatch; uncertain delivery is not permission to resend. '
+    return prefix + '\n' + json.dumps({'mode': state['mode'], 'work_style': state['work_style'], 'current_scope': state.get('scope'), 'checkpoint': task}, ensure_ascii=True)
+
+
+def hook(payload, project_override=None, from_cwd=None):
+    if not isinstance(payload, dict) or payload.get('hook_event_name') != 'SessionStart' or payload.get('source') not in ('startup', 'resume', 'compact'):
+        return {}
+    project = payload.get('cwd'); session = payload.get('session_id')
+    if not isinstance(project, str) or not isinstance(session, str):
+        return {}
+    if project_override is not None:
+        if from_cwd is None or Path(project).resolve() != Path(from_cwd).resolve(): return {}
+        project = project_override
+    # No scans of transcripts, other sessions, or external systems.
+    value = context(project, session)
+    if value and project_override is not None:
+        value = 'Vibestack code and coordination project: ' + str(Path(project).resolve()) + '. The chat folder is only an entry point.\n' + value
+    return {'hookSpecificOutput': {'hookEventName': 'SessionStart', 'additionalContext': value}} if value else {}
+
+
+def hook_paths(root, common):
+    return root / '.codex/hooks.json', common / 'vibestack/worktrees' / ('hooks-' + v.worktree_id(root) + '.json')
+
+
+def configure(project, action):
+    root, common, _ = v.identify(project)
+    path, receipt_path = hook_paths(root, common)
+    with v.locked(common):
+        v.validate_parent_paths(root, common)
+        if (root / '.codex').is_symlink(): raise v.Conflict('Unsafe hook directory')
+        current = v.load_json(path, {})
+        if not isinstance(current, dict) or not isinstance(current.get('hooks', {}), dict):
+            raise v.Conflict('Existing hook configuration is invalid')
+        receipt = v.load_json(receipt_path)
+        if action == 'status':
+            groups = current.get('hooks', {}).get('SessionStart', [])
+            return {'configured': bool(receipt and receipt['group'] in groups), 'trust': 'Host review required; not inferred from files', 'path': str(path)}
+        info = v.status(project, None)
+        if not info['installed'] or info['integrity'] != 'valid':
+            raise v.Conflict('A valid installation is required')
+        group = {'matcher': '^(startup|resume|compact)$', 'hooks': [{
+            'type': 'command', 'command': 'python3 -B ' + shlex.quote(str(root / '.agents/skills/vibeon/scripts/recovery.py')) + ' hook',
+            'timeout': 5, 'additionalContextLimit': 4000, 'statusMessage': 'Restoring Vibestack task context'}]}
+        groups = current.setdefault('hooks', {}).setdefault('SessionStart', [])
+        if not isinstance(groups, list): raise v.Conflict('Invalid SessionStart hooks')
+        if receipt and (groups.count(receipt['group']) != 1 or receipt['group'] != group):
+            raise v.Conflict('Managed recovery hook was changed')
+        if action == 'install' and receipt: return {'result': 'already_configured', 'path': str(path)}
+        if action == 'remove' and not receipt: raise v.Conflict('No owned recovery hook')
+        exclude = common / 'info/exclude'
+        shared_path = common / 'vibestack/recovery-exclude.json'
+        shared = v.load_json(shared_path)
+        prior = {p: v.read_regular(p) for p in (path, receipt_path, exclude, shared_path)}
+        ignore = ('\n# vibestack-recovery-hook\n/.codex/hooks.json\n').encode()
+        try:
+            if action == 'install':
+                if group in groups: raise v.Conflict('Existing matching hook has no ownership receipt')
+                groups.append(group)
+                original_exclude = prior[exclude] or b''
+                # Keep local host configuration out of application changes; preserve any existing ignore rule.
+                added_ignore = b'' if b'/.codex/hooks.json' in original_exclude.splitlines() else ignore
+                if shared is not None and shared['ignore'].encode() not in original_exclude:
+                    raise v.Conflict('Shared recovery ignore block was changed')
+                v.atomic_write(path, v.encoded(current))
+                v.atomic_write(exclude, original_exclude + added_ignore)
+                if shared is None: v.atomic_write(shared_path, v.encoded({'ignore': added_ignore.decode()}))
+                v.atomic_write(receipt_path, v.encoded({'group': group, 'original_missing': prior[path] is None}))
+            else:
+                groups.remove(receipt['group'])
+                if not groups: del current['hooks']['SessionStart']
+                if not current['hooks']: del current['hooks']
+                if not current and receipt['original_missing']: path.unlink()
+                else: v.atomic_write(path, v.encoded(current))
+                if shared is None: raise v.Conflict('Missing shared recovery ignore receipt')
+                others = [p for p in receipt_path.parent.glob('hooks-*.json') if p != receipt_path]
+                if not others:
+                    block = shared['ignore'].encode()
+                    if block:
+                        if (prior[exclude] or b'').count(block) != 1: raise v.Conflict('Hook ignore block was changed')
+                        v.atomic_write(exclude, prior[exclude].replace(block, b'', 1))
+                    shared_path.unlink()
+                receipt_path.unlink()
+        except Exception:
+            for p, data in prior.items():
+                if data is not None: v.atomic_write(p, data)
+                elif p.exists(): p.unlink()
+            raise
+        return {'result': action + 'ed', 'path': str(path), 'trust': 'Review the exact hook in Codex Settings > Hooks before relying on automatic recovery'}
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    sub = parser.add_subparsers(dest='command', required=True)
+    hp = sub.add_parser('hook')
+    hp.add_argument('--project', help='Reviewed launcher target; requires --from-cwd')
+    hp.add_argument('--from-cwd', help='Only accept hook events from this launcher directory')
+    for name in ('save', 'read', 'install', 'remove', 'status'):
+        p = sub.add_parser(name); p.add_argument('--project', required=True)
+        if name in ('save', 'read'): p.add_argument('--session', required=True)
+        if name == 'save':
+            p.add_argument('--input', required=True); p.add_argument('--expected-version', type=int, required=True)
+            p.add_argument('--replace-task', action='store_true')
+    args = parser.parse_args()
+    try:
+        if args.command == 'hook': result = hook(json.loads(sys.stdin.read(64000)), args.project, args.from_cwd)
+        elif args.command == 'read': result = {'context': context(args.project, args.session)}
+        elif args.command == 'save': result = save(args.project, args.session, v.load_json(Path(args.input)), args.expected_version, args.replace_task)
+        else: result = configure(args.project, args.command)
+        print(json.dumps(result)); return 0
+    except (v.Conflict, OSError, ValueError, KeyError, TypeError) as exc:
+        if args.command == 'hook':
+            print(json.dumps({'continue': False, 'stopReason': 'Vibestack recovery needs reconciliation: ' + str(exc)}))
+        else: print(json.dumps({'error': str(exc)}), file=sys.stderr)
+        return 1 if args.command != 'hook' else 0
+
+
+if __name__ == '__main__':
+    raise SystemExit(main())

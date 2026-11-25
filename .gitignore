@@ -1,0 +1,10 @@
+.DS_Store
+__pycache__/
+*.pyc
+
+# Local reader settings and pilot operational records
+/vault/.obsidian/
+/vault/.trash/
+/.company-docs-local/
+/.local/
+/automation/change-requests/

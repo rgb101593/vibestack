@@ -1,0 +1,475 @@
+"""Deletion-safe, opt-in scratch storage. No legacy folders are adopted.
+
+All cooperating task processes must hold a lease (``run`` does so automatically).
+The reported byte count is the logical size of regular files, not disk usage.
+"""
+from __future__ import annotations
+
+import contextlib
+import fcntl
+import json
+import os
+from pathlib import Path
+import re
+import stat
+import subprocess
+import sys
+import tempfile
+import time
+import uuid
+
+RETENTION_SECONDS = 7 * 24 * 60 * 60
+_OWNER_MARKER = ".vibestack-owner.json"
+_NAMESPACE = re.compile(r"[0-9a-f]{64}\Z")
+_TASK = re.compile(r"[A-Za-z0-9][A-Za-z0-9._-]{0,127}\Z")
+
+
+def _valid_task(task):
+    return isinstance(task, str) and bool(_TASK.fullmatch(task)) and ".." not in task
+_FLAGS = os.O_RDONLY | getattr(os, "O_NOFOLLOW", 0) | getattr(os, "O_DIRECTORY", 0)
+
+
+class UnsafeStoreError(RuntimeError):
+    pass
+
+
+class Store:
+    def __init__(self, root):
+        self.root = Path(os.path.abspath(os.path.expanduser(os.fspath(root))))
+
+    def init_root(self):
+        """Explicitly initialize a new or empty root; never adopt existing content."""
+        if os.path.realpath(self.root) != str(self.root):
+            raise UnsafeStoreError("root must be a canonical path without symlinks")
+        try:
+            self.root.mkdir(mode=0o700, parents=True)
+        except FileExistsError:
+            pass
+        st = os.lstat(self.root)
+        if not stat.S_ISDIR(st.st_mode) or st.st_uid != os.getuid() or st.st_mode & 0o077:
+            raise UnsafeStoreError("root must be a private directory owned by this user")
+        if any(self.root.iterdir()):
+            raise UnsafeStoreError("refusing to initialize a populated root")
+        for name in ("tasks", "state", "locks"):
+            (self.root / name).mkdir(mode=0o700)
+        marker = {"version": 1, "id": uuid.uuid4().hex, "dev": st.st_dev, "ino": st.st_ino}
+        self._write_json(self.root / ".scratch-root.json", marker)
+        return self.root
+
+    @staticmethod
+    def _write_json(path, data):
+        fd, name = tempfile.mkstemp(prefix=".tmp-", dir=path.parent)
+        try:
+            with os.fdopen(fd, "w") as f:
+                json.dump(data, f, sort_keys=True, separators=(",", ":"))
+                f.flush()
+                os.fsync(f.fileno())
+            os.replace(name, path)
+            dfd = os.open(path.parent, _FLAGS)
+            try:
+                os.fsync(dfd)
+            finally:
+                os.close(dfd)
+        finally:
+            if os.path.exists(name):
+                os.unlink(name)
+
+    @staticmethod
+    def _read_json(path):
+        fd = os.open(path, os.O_RDONLY | getattr(os, "O_NOFOLLOW", 0) | getattr(os, "O_NONBLOCK", 0))
+        try:
+            st = os.fstat(fd)
+            if not stat.S_ISREG(st.st_mode) or st.st_uid != os.getuid() or st.st_nlink != 1 or st.st_size > 4096:
+                raise UnsafeStoreError("invalid metadata file")
+            with os.fdopen(fd, "r") as f:
+                fd = -1
+                return json.load(f)
+        finally:
+            if fd >= 0:
+                os.close(fd)
+
+    def _root(self):
+        try:
+            return self._validate_root()
+        except FileNotFoundError as exc:
+            raise UnsafeStoreError("scratch root is missing or incomplete") from exc
+
+    def _validate_root(self):
+        if os.path.realpath(self.root) != str(self.root):
+            raise UnsafeStoreError("root path is not canonical")
+        st = os.lstat(self.root)
+        if not stat.S_ISDIR(st.st_mode) or st.st_uid != os.getuid() or st.st_mode & 0o077:
+            raise UnsafeStoreError("invalid root")
+        mounts = self._mountpoints()
+        if str(self.root) in mounts:
+            raise UnsafeStoreError("root is a mount point")
+        marker = self._read_json(self.root / ".scratch-root.json")
+        if not isinstance(marker, dict) or marker.get("version") != 1 or not re.fullmatch(r"[0-9a-f]{32}", str(marker.get("id", ""))) or (marker.get("dev"), marker.get("ino")) != (st.st_dev, st.st_ino):
+            raise UnsafeStoreError("invalid root identity")
+        for name in ("tasks", "state", "locks"):
+            if str(self.root / name) in mounts:
+                raise UnsafeStoreError("store directory is a mount point")
+            self._private_dir(self.root / name, st.st_dev)
+        return st.st_dev
+
+    @staticmethod
+    def _private_dir(path, dev, create=False):
+        if create:
+            try:
+                path.mkdir(mode=0o700)
+            except FileExistsError:
+                pass
+        st = os.lstat(path)
+        if not stat.S_ISDIR(st.st_mode) or st.st_uid != os.getuid() or st.st_mode & 0o077 or st.st_dev != dev:
+            raise UnsafeStoreError("invalid private directory: " + str(path))
+        return st
+
+    @staticmethod
+    def _ids(namespace, task):
+        if not isinstance(namespace, str) or not _NAMESPACE.fullmatch(namespace) or not _valid_task(task):
+            raise ValueError("invalid namespace or task id")
+
+    def _paths(self, namespace, task, create=False):
+        self._ids(namespace, task)
+        dev = self._root()
+        dirs = []
+        mounts = self._mountpoints()
+        for kind in ("tasks", "state", "locks"):
+            p = self.root / kind / namespace
+            if str(p) in mounts:
+                raise UnsafeStoreError("namespace is a mount point")
+            self._private_dir(p, dev, create=create)
+            dirs.append(p)
+        return dirs[0] / task, dirs[1] / (task + ".json"), dirs[2] / (task + ".lock")
+
+    @contextlib.contextmanager
+    def _lock(self, path, *, exclusive=True, blocking=True, create=False):
+        flags = os.O_RDWR | getattr(os, "O_NOFOLLOW", 0) | getattr(os, "O_NONBLOCK", 0)
+        if create:
+            flags |= os.O_CREAT
+        fd = os.open(path, flags, 0o600)
+        try:
+            st = os.fstat(fd)
+            if not stat.S_ISREG(st.st_mode) or st.st_uid != os.getuid() or st.st_nlink != 1 or st.st_mode & 0o077:
+                raise UnsafeStoreError("invalid lock")
+            op = fcntl.LOCK_EX if exclusive else fcntl.LOCK_SH
+            fcntl.flock(fd, op | (0 if blocking else fcntl.LOCK_NB))
+            now = os.lstat(path)
+            if (st.st_dev, st.st_ino) != (now.st_dev, now.st_ino) or now.st_nlink != 1:
+                raise UnsafeStoreError("lock was replaced")
+            yield fd
+        finally:
+            os.close(fd)
+
+    def _state(self, path, namespace, task, lock_fd):
+        s = self._read_json(path)
+        if (not isinstance(s, dict) or s.get("version") != 1 or s.get("namespace") != namespace or s.get("task") != task
+            or type(s.get("dev")) is not int or type(s.get("ino")) is not int or type(s.get("kept")) is not bool
+            or (s.get("closed_at") is not None and (type(s["closed_at"]) not in (int, float) or not 0 <= s["closed_at"] < 1e12))):
+            raise UnsafeStoreError("invalid task state")
+        nonce = s.get("nonce")
+        if not isinstance(nonce, str) or not re.fullmatch(r"[0-9a-f]{32}", nonce) or os.pread(lock_fd, 33, 0) != nonce.encode("ascii"):
+            raise UnsafeStoreError("lock ownership marker changed")
+        lock_st = os.fstat(lock_fd)
+        if (s.get("lock_dev"), s.get("lock_ino")) != (lock_st.st_dev, lock_st.st_ino):
+            raise UnsafeStoreError("lock identity changed")
+        return s
+
+    @staticmethod
+    def _identity(path, state):
+        st = os.lstat(path)
+        if not stat.S_ISDIR(st.st_mode) or (st.st_dev, st.st_ino) != (state["dev"], state["ino"]) or st.st_uid != os.getuid():
+            raise UnsafeStoreError("task identity changed")
+        try:
+            owner = Store._read_json(path / _OWNER_MARKER)
+        except FileNotFoundError as exc:
+            raise UnsafeStoreError("task ownership marker missing") from exc
+        if owner != {"nonce": state["nonce"]}:
+            raise UnsafeStoreError("task ownership marker changed")
+        return st
+
+    def open_task(self, namespace, task):
+        payload, state, lock = self._paths(namespace, task, create=True)
+        with self._lock(lock, create=True, blocking=False) as lock_fd:
+            if state.exists():
+                s = self._state(state, namespace, task, lock_fd)
+                self._identity(payload, s)
+                s["closed_at"] = None
+                self._write_json(state, s)
+            else:
+                # A pre-existing payload is never adopted, even after an interrupted create.
+                payload.mkdir(mode=0o700)
+                st = os.lstat(payload)
+                nonce = uuid.uuid4().hex
+                os.ftruncate(lock_fd, 0)
+                if os.pwrite(lock_fd, nonce.encode("ascii"), 0) != len(nonce):
+                    raise OSError("incomplete lock ownership marker")
+                os.fsync(lock_fd)
+                self._write_json(payload / _OWNER_MARKER, {"nonce": nonce})
+                self._write_json(state, {"version": 1, "nonce": nonce, "namespace": namespace, "task": task, "dev": st.st_dev, "ino": st.st_ino, "lock_dev": os.fstat(lock_fd).st_dev, "lock_ino": os.fstat(lock_fd).st_ino, "kept": False, "closed_at": None})
+        return payload
+
+    def _update(self, namespace, task, action):
+        payload, state, lock = self._paths(namespace, task)
+        with self._lock(lock, blocking=False) as lock_fd:
+            s = self._state(state, namespace, task, lock_fd)
+            self._identity(payload, s)
+            if action == "reopen":
+                s["closed_at"] = None
+            elif action == "close":
+                if s["closed_at"] is None:
+                    s["closed_at"] = time.time()
+            elif action == "keep":
+                s["kept"] = True
+            elif action == "release":
+                s["kept"] = False
+                s["closed_at"] = None
+            self._write_json(state, s)
+        return payload
+
+    def reopen(self, namespace, task):
+        return self._update(namespace, task, "reopen")
+
+    def _existing_paths(self, namespace, task):
+        """Return intact task paths, distinguishing absence from damaged records."""
+        self._ids(namespace, task)
+        dev = self._root()
+        mounts = self._mountpoints()
+        nsdirs = [self.root / kind / namespace for kind in ("tasks", "state", "locks")]
+        present = []
+        for directory in nsdirs:
+            if str(directory) in mounts:
+                raise UnsafeStoreError("namespace is a mount point")
+            try:
+                self._private_dir(directory, dev)
+                present.append(True)
+            except FileNotFoundError:
+                present.append(False)
+        payload = nsdirs[0] / task
+        state = nsdirs[1] / (task + ".json")
+        lock = nsdirs[2] / (task + ".lock")
+        has_payload = present[0] and os.path.lexists(payload)
+        has_state = present[1] and os.path.lexists(state)
+        if not has_payload and not has_state:
+            raise FileNotFoundError("task does not exist")
+        if not (has_payload and has_state and all(present) and os.path.lexists(lock)):
+            raise UnsafeStoreError("incomplete task records")
+        return payload, state, lock
+
+    def assert_idle(self, namespace, task):
+        """Check task identity under a nonblocking exclusive lease without mutation."""
+        payload, state, lock = self._existing_paths(namespace, task)
+        try:
+            with self._lock(lock, blocking=False) as lock_fd:
+                s = self._state(state, namespace, task, lock_fd)
+                self._identity(payload, s)
+        except FileNotFoundError as exc:
+            raise UnsafeStoreError("incomplete task records") from exc
+
+    def ensure_open(self, namespace, task):
+        """Ensure an existing task is open without excluding active shared leases."""
+        payload, state, lock = self._existing_paths(namespace, task)
+        try:
+            with self._lock(lock, exclusive=False, blocking=False) as lock_fd:
+                s = self._state(state, namespace, task, lock_fd)
+                self._identity(payload, s)
+                if s["closed_at"] is None:
+                    return payload
+        except FileNotFoundError as exc:
+            raise UnsafeStoreError("incomplete task records") from exc
+        try:
+            return self.reopen(namespace, task)
+        except FileNotFoundError as exc:
+            raise UnsafeStoreError("incomplete task records") from exc
+
+    def keep(self, namespace, task):
+        self._update(namespace, task, "keep")
+
+    def release(self, namespace, task):
+        self._update(namespace, task, "release")
+
+    def close(self, namespace, task):
+        self._update(namespace, task, "close")
+
+    @contextlib.contextmanager
+    def lease(self, namespace, task):
+        """Hold a shared lease on an explicitly open task through the caller's work."""
+        payload, state, lock = self._paths(namespace, task)
+        with self._lock(lock, exclusive=False) as lock_fd:
+            s = self._state(state, namespace, task, lock_fd)
+            self._identity(payload, s)
+            if s["closed_at"] is not None:
+                raise UnsafeStoreError("task is closed; reopen before running")
+            yield payload
+
+    def run(self, namespace, task, argv):
+        """Run a command inside an existing task under a shared lease."""
+        with self.lease(namespace, task) as payload:
+            return subprocess.run(argv, cwd=payload, check=False)
+
+    @staticmethod
+    def _mountpoints():
+        """Discover mounts, including Linux bind mounts on the same device."""
+        if sys.platform.startswith("linux"):
+            with open("/proc/self/mountinfo", encoding="utf-8") as f:
+                lines = f.readlines()
+            result = set()
+            for line in lines:
+                fields = line.split()
+                if len(fields) < 10 or "-" not in fields:
+                    raise UnsafeStoreError("cannot inspect mounts")
+                result.add(re.sub(r"\\([0-7]{3})", lambda m: chr(int(m.group(1), 8)), fields[4]))
+            return result
+        if sys.platform == "darwin":
+            output = subprocess.run(["/sbin/mount"], check=True, capture_output=True, text=True).stdout
+            result = set()
+            for line in output.splitlines():
+                if " on " not in line or " (" not in line:
+                    raise UnsafeStoreError("cannot inspect mounts")
+                result.add(line.split(" on ", 1)[1].rsplit(" (", 1)[0])
+            if not result:
+                raise UnsafeStoreError("cannot inspect mounts")
+            return result
+        raise UnsafeStoreError("mount inspection unsupported")
+
+    @staticmethod
+    def _walk(fd, dev, remove=False, *, path, mountpoints, task_root=False):
+        """Walk using directory descriptors; never follow links or cross devices."""
+        total = 0
+        if not os.access(".", os.W_OK | os.X_OK, dir_fd=fd):
+            raise UnsafeStoreError("permission")
+        names = os.listdir(fd)
+        nameset = set(names)
+        if {"HEAD", "objects"} <= nameset and ("refs" in nameset or "packed-refs" in nameset):
+            raise UnsafeStoreError("git")
+        for name in names:
+            if task_root and name == _OWNER_MARKER:
+                continue
+            if name == ".git":
+                raise UnsafeStoreError("git")
+            child_path = os.path.join(path, name)
+            if child_path in mountpoints:
+                raise UnsafeStoreError("mount")
+            st = os.stat(name, dir_fd=fd, follow_symlinks=False)
+            if st.st_dev != dev:
+                raise UnsafeStoreError("mount")
+            if st.st_uid != os.getuid():
+                raise UnsafeStoreError("owner")
+            if stat.S_ISDIR(st.st_mode):
+                child = os.open(name, _FLAGS, dir_fd=fd)
+                try:
+                    now = os.fstat(child)
+                    if (st.st_dev, st.st_ino) != (now.st_dev, now.st_ino):
+                        raise UnsafeStoreError("substitution")
+                    total += Store._walk(child, dev, remove, path=child_path, mountpoints=mountpoints)
+                    if remove:
+                        now = os.stat(name, dir_fd=fd, follow_symlinks=False)
+                        if (st.st_dev, st.st_ino) != (now.st_dev, now.st_ino):
+                            raise UnsafeStoreError("substitution")
+                        os.rmdir(name, dir_fd=fd)
+                finally:
+                    os.close(child)
+            elif stat.S_ISREG(st.st_mode):
+                if st.st_nlink != 1:
+                    raise UnsafeStoreError("hardlink")
+                total += st.st_size
+                if remove:
+                    now = os.stat(name, dir_fd=fd, follow_symlinks=False)
+                    if (st.st_dev, st.st_ino) != (now.st_dev, now.st_ino) or now.st_nlink != 1:
+                        raise UnsafeStoreError("substitution")
+                    os.unlink(name, dir_fd=fd)
+            elif stat.S_ISLNK(st.st_mode):
+                raise UnsafeStoreError("symlink")
+            else:
+                raise UnsafeStoreError("special_file")
+        return total
+
+    def sweep(self, apply=False, include_tasks=False, namespaces=None):
+        self._root()
+        if namespaces is not None:
+            namespaces = frozenset(namespaces)
+            if any(not isinstance(ns, str) or not _NAMESPACE.fullmatch(ns) for ns in namespaces):
+                raise ValueError("invalid namespace filter")
+        mountpoints = self._mountpoints()
+        result = {"eligible_tasks": 0, "eligible_bytes": 0, "deleted_tasks": 0, "deleted_bytes": 0, "skipped": {}}
+        if include_tasks:
+            result["eligible"] = []
+        def skip(reason):
+            result["skipped"][reason] = result["skipped"].get(reason, 0) + 1
+        # State records are the sole authority; unknown payloads are untouched.
+        for nsdir in (self.root / "state").iterdir():
+            if namespaces is not None and nsdir.name not in namespaces:
+                skip("unregistered_namespace")
+                continue
+            if not _NAMESPACE.fullmatch(nsdir.name):
+                skip("invalid_namespace")
+                continue
+            try:
+                if str(nsdir) in mountpoints:
+                    raise UnsafeStoreError("namespace is a mount point")
+                self._private_dir(nsdir, self._root())
+                entries = list(nsdir.iterdir())
+            except (OSError, UnsafeStoreError):
+                skip("invalid_namespace")
+                continue
+            for entry in entries:
+                if not entry.name.endswith(".json") or not _valid_task(entry.name[:-5]):
+                    skip("invalid_state")
+                    continue
+                task = entry.name[:-5]
+                try:
+                    payload, state, lock = self._paths(nsdir.name, task)
+                    with self._lock(lock, blocking=False) as lock_fd:
+                        s = self._state(state, nsdir.name, task, lock_fd)
+                        if s["kept"]:
+                            skip("kept")
+                            continue
+                        if s["closed_at"] is None or time.time() - s["closed_at"] < RETENTION_SECONDS:
+                            skip("not_expired")
+                            continue
+                        # A missing payload may indicate a crash after rmdir.
+                        try:
+                            self._identity(payload, s)
+                        except FileNotFoundError:
+                            if apply:
+                                os.unlink(state)
+                                os.ftruncate(lock_fd, 0)
+                            skip("missing_payload")
+                            continue
+                        if str(payload) in mountpoints or str(payload / _OWNER_MARKER) in mountpoints:
+                            raise UnsafeStoreError("mount")
+                        fd = os.open(payload, _FLAGS)
+                        try:
+                            st = os.fstat(fd)
+                            if (st.st_dev, st.st_ino) != (s["dev"], s["ino"]):
+                                raise UnsafeStoreError("substitution")
+                            size = self._walk(fd, st.st_dev, path=str(payload), mountpoints=mountpoints, task_root=True)
+                            result["eligible_tasks"] += 1
+                            result["eligible_bytes"] += size
+                            if include_tasks:
+                                result["eligible"].append({"namespace": nsdir.name, "task": task, "bytes": size})
+                            if apply:
+                                removed_bytes = self._walk(fd, st.st_dev, remove=True, path=str(payload), mountpoints=mountpoints, task_root=True)
+                                self._identity(payload, s)
+                                os.unlink(_OWNER_MARKER, dir_fd=fd)
+                                try:
+                                    os.rmdir(payload)
+                                except OSError:
+                                    # Re-establish the marker only in the still-open original directory.
+                                    # An uncertain tree stays excluded if this recovery also fails.
+                                    marker_fd = os.open(_OWNER_MARKER, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600, dir_fd=fd)
+                                    with os.fdopen(marker_fd, "w") as marker:
+                                        json.dump({"nonce": s["nonce"]}, marker)
+                                    raise
+                                os.unlink(state)
+                                os.ftruncate(lock_fd, 0)
+                                result["deleted_tasks"] += 1
+                                result["deleted_bytes"] += removed_bytes
+                        finally:
+                            os.close(fd)
+                except BlockingIOError:
+                    skip("active")
+                except (OSError, ValueError, TypeError, json.JSONDecodeError, UnsafeStoreError) as exc:
+                    reason = str(exc) if isinstance(exc, UnsafeStoreError) and str(exc) in {"git", "mount", "owner", "hardlink", "symlink", "special_file", "substitution", "permission"} else "invalid_or_error"
+                    skip(reason)
+        return result

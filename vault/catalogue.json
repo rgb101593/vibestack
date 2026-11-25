@@ -1,0 +1,11 @@
+{
+  "schema_version": 1,
+  "systems": [
+    {
+      "id": "VIBESTACK",
+      "title": "Vibestack",
+      "path": "Vibestack.md"
+    }
+  ],
+  "providers": []
+}

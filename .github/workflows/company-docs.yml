@@ -1,0 +1,34 @@
+name: Documentation impact
+on:
+  pull_request:
+  push:
+    branches: [main]
+  release:
+    types: [published]
+  workflow_dispatch:
+permissions:
+  contents: read
+  issues: write
+concurrency:
+  group: documentation-impact-${{ github.repository }}
+  cancel-in-progress: false
+jobs:
+  documentation-impact:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          fetch-depth: 0
+      - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065
+        with:
+          python-version: '3.12'
+      - name: Record documentation impact
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+        run: python3 .github/company-docs/ci_change_request.py --persist --output /tmp/documentation-request.json
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: documentation-impact-${{ github.run_id }}-${{ github.run_attempt }}
+          path: /tmp/documentation-request.json
+          retention-days: 30
+          if-no-files-found: error

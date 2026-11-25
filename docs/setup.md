@@ -1,0 +1,29 @@
+# Try the Codex pilot
+
+Start in a disposable Git working copy with an initial commit, macOS or Linux, Python 3 and a Codex Main chat for that folder. Run the following in a terminal from the Vibestack checkout. Set the path to your test project and provide the actual ID of its Main chat.
+
+```sh
+python3 -B skills/vibeon/scripts/vibestack.py install --project /path/to/test-project --main-thread YOUR_MAIN_CHAT_ID
+python3 -B skills/vibeon/scripts/vibestack.py status --project /path/to/test-project --session YOUR_MAIN_CHAT_ID
+```
+
+Installation registers the skill in that project and leaves the chat in off mode. For native prompt and recovery handling, install the two optional project hooks. Use the same absolute path for both arguments when Main runs from the project root.
+
+```sh
+python3 -B skills/vibeon/scripts/activation.py install --project /path/to/test-project --from-cwd /path/to/test-project
+python3 -B skills/vibeon/scripts/recovery.py install --project /path/to/test-project
+```
+
+Review the hooks in the host and enable the ones you trust. Reload the host if it has cached its skill list. The native skill invocation is `$vibeon`. The project prompt router also recognizes `/vibeon` as literal chat text.
+
+In Main, enter `/vibeon` to plan a task. On first use, Main asks about missing documentation and executor choices. Choose an existing project or shared documentation location and, when using an executor, a model supported by the host. Use `/vibeon build` with an agreed scope or `/vibeon errand` followed by a small change. Enter `/vibeoff` to stop. If a hook or executor is unavailable, Main should say which step still needs attention.
+
+To remove the installation, remove any hooks you installed in reverse order, then remove the skill. It preserves the project's local task records. An existing pilot can keep using its installed version during migration. Setting up a second background cleanup or publication service is separate from installing the skill.
+
+```sh
+python3 -B skills/vibeon/scripts/recovery.py remove --project /path/to/test-project
+python3 -B skills/vibeon/scripts/activation.py remove --project /path/to/test-project --from-cwd /path/to/test-project
+python3 -B skills/vibeon/scripts/vibestack.py uninstall --project /path/to/test-project
+```
+
+See the [skill](../skills/vibeon/SKILL.md) for command behavior and the [project notes](../vault/INDEX.md) for scope and verification.

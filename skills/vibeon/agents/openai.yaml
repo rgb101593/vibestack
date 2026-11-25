@@ -1,0 +1,6 @@
+interface:
+  display_name: "Vibestack"
+  short_description: "Opt-in Main and executor project workflow"
+  default_prompt: "Use $vibeon to plan the next bounded task in this project."
+policy:
+  allow_implicit_invocation: false
