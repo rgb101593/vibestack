@@ -4,7 +4,7 @@ A builder gives Main a specific outcome. Main can keep a small task or hand a de
 
 ## What ships today
 
-The Codex skill supports project and errand modes, explicit activation, task recovery, independent review and evidence recording. The optional publishing adapter needs a compatible release package and a separately configured destination. See the [setup guide](setup.md) and [case study](../example.md).
+The Codex skill supports project and errand modes, explicit activation, task recovery, independent review and evidence recording. The optional publishing adapter needs a compatible release package and a separately configured destination. See the [setup guide](setup.md) and [workflow overview](../README.md).
 
 ## Before a public release
 
