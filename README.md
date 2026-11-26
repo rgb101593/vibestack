@@ -4,7 +4,7 @@
 
 It’s built for people who ship software with coding agents. You describe the outcome and how you’ll know it works. Main keeps track of the decisions, the evidence and the loose ends you’d otherwise find next week.
 
-**Codex preview.** We’re adapting Vibestack for use on any coding-agent platform. Codex is the first implemented integration. This edition includes its skill, Python helpers, optional hooks and tests. [Set up the Codex pilot](docs/setup.md) · [Codex skill](skills/vibeon/SKILL.md) · [Cross-platform design](docs/shareable-release.md)
+**Available for Codex.** We’re adapting Vibestack for use on any coding-agent platform. Codex is the first implemented integration. This edition includes its skill, Python helpers, optional hooks and tests. [Set up the Codex pilot](docs/setup.md) · [Codex skill](skills/vibeon/SKILL.md) · [Cross-platform design](docs/shareable-release.md)
 
 ## Try one errand
 
@@ -80,7 +80,7 @@ A task has two questions at the end. Did the change work? Did the agents follow 
 
 To try Vibestack on an existing project, keep its current skills and release rules, reuse an established executor if you have one, and start with one errand you can verify yourself. Then try a longer task, resume it in the same chat and check whether Main can tell you exactly where it left off. [Adoption and continuity](skills/vibeon/references/adoption.md)
 
-## First shareable release
+## Platform support
 
 The cross-platform design keeps the same responsibilities for planning, delegation, review and closeout. Each project chooses its models, repository, CI, issue tracker and documentation tools. What varies is how you start the workflow, hand off work and recover context. An integration can use native commands, chat creation and checkpoint hooks where the host provides them. Otherwise those steps need a manual handoff or an explicit note that the capability is unavailable.
 

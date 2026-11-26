@@ -2,7 +2,7 @@
   "schema_version": 1,
   "projects": [
     {
-      "repository": "rgb101593/vibestack-community",
+      "repository": "rgb101593/vibestack",
       "systems": [
         "VIBESTACK"
       ]

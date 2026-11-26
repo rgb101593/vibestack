@@ -1,11 +1,11 @@
 {
   "schema_version": 1,
-  "source_repository": "rgb101593/vibestack-community",
+  "source_repository": "rgb101593/vibestack",
   "system_ids": [
     "VIBESTACK"
   ],
   "scope": "project",
-  "documentation_repository": "https://github.com/rgb101593/vibestack-community.git",
+  "documentation_repository": "https://github.com/rgb101593/vibestack.git",
   "documentation_workspace": ".",
   "accepted_branch": "main",
   "entrypoint": "vault/INDEX.md"
