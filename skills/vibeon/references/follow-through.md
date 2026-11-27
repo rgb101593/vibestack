@@ -10,6 +10,20 @@ Read with `read --project ROOT --session MAIN`. Mutations use `update --project 
 
 Register each distinct accepted unfinished request before switching work. Existing pilots adopt this on their next substantive turn: reconcile the current checkpoint and latest user steering, add confirmed outstanding work, and preserve ambiguities as blocked. Installation never rewrites an active assignment. A completed subset is not the whole commitment.
 
+## Verify the requested outcome
+
+At registration use `objective` for the user's actual request. Use `outcome_surface` for the output the user will rely on, including the required period, population, filters or destination. It defaults to the objective for existing records. Use `request_kind: assess` for a question that can be answered either way. Deliveries default to `deliver`. On an open legacy task, `action: define_outcome` can bind the surface and request kind once, using evidence from the original request.
+
+For example, a user asks whether a published chart covers every requested site and week. Count the expected site/week/metric combinations and inspect the chart or the exact data it renders under its real filters. Record missing combinations. A count of downloaded files supports a progress update, even if every download succeeded. It cannot establish chart coverage.
+
+```json
+{"action":"outcome","task_id":"chart-coverage","outcome_check":{"surface":"Published chart, both sites, weeks 1–4","basis":"direct","coverage":"full","verdict":"no","observed":"The chart shows seven of the eight requested points. Site B has no value for week 3."},"evidence":["Chart reader snapshot, revision 42, week 3"]}
+```
+
+Use the same surface label registered for the task when recording a conclusive verdict. The observation and evidence must identify what Main actually inspected. Supporting evidence can yield `partial` or `unknown`. For a universal claim, a direct, decisive counterexample can establish “no” with partial coverage; supply `counterexample` explaining exactly which required case fails. A negative assessment can finish the investigation. A missed delivery stays open or blocked.
+
+Use `workflow.py pre-report --project ROOT --session MAIN --task ID --claim yes` before an affirmative answer. For completion, record `state: done` with the check already saved or supplied as `outcome_check` on that operation, then run the same command with `--claim done`. Existing routing, documentation, issue and business checks also apply. Older completions remain readable. For a new claim against one, inspect the current output and record evidence first. Remeasure after an input, candidate, requested scope or reader output changes. The helper checks the structure and consistency of Main's observation; Main is responsible for its truth.
+
 ## Task scratch
 
 In project and errand style, when an enrolled current authorized task needs disposable scratch, allocate one managed task folder using the [task scratch procedure](cleanup.md), and reuse it for that task. This includes small errands. Main allocates the folder; the assigned executor uses the same task through the guarded command runner after native delivery is confirmed. An unenrolled task proceeds normally without managed scratch. Existing commitments and arbitrary folders are never automatically adopted. Keep durable outputs in their proper destinations.
