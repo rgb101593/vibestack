@@ -24,6 +24,12 @@ Before the final answer, save `ready_to_report`, with the verified outcome and n
 
 If newer user steering replaces an unfinished task, reconcile any worker in flight and use `--replace-task` with the new task identity. A style change alone does not cancel a worker. Turning Vibestack off suspends the checkpoint; later activation does not automatically resume it. New chats do not inherit another chat's task. Recovery in a linked working copy identifies the original copy instead of assuming the current directory owns the files.
 
+## After a side question
+
+Keep the checkpoint and commitment under the same task ID. Save a concrete next action before waiting or switching attention. Answer a side or status question in a progress update, then continue the accepted task in the same turn. A question with a different deliverable, an explicit hold, or a correction to scope takes precedence. Carry a correction through to the existing worker under its current authority and verify acknowledgement before relying on the return.
+
+`recovery.py resume-next --project ROOT --session MAIN` reads the checkpoint and looks up that exact commitment. For uncertain delivery reconcile the existing packet. For a sent or running packet check its native status. Verify a returned candidate and review it independently, then check the result the user asked for. Complete authorized checks, including a reader check when applicable, without waiting for the user to remind you. A future scheduled event can stay pending with a named owner and next check. When the command reports `reconcile_current`, match the latest request, worktree, scope and packet before proceeding. Never take an unrelated backlog item as substitute authority. Plan mode permits planning and read-only reconciliation. Off, explicit holds and genuine blocks stop further execution.
+
 ## Automatic context restoration
 
 `recovery.py install --project PATH` merges one owned `SessionStart` hook into the project's `.codex/hooks.json`, preserving other hooks and session state. The matcher covers startup, resume, and compaction. It reads only the current session record; it performs no model call, transcript scan, network request, or application edit. Off sessions produce no context.

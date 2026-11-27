@@ -72,6 +72,52 @@ def save(project, session, task, expected_version, replace_task=False):
     return checkpoint
 
 
+def continuation(info, tasks):
+    state = info['session']
+    checkpoint = state.get('checkpoint')
+    if state['mode'] == 'off' or info['role'] != 'main':
+        return {'action': 'none'}
+    if not checkpoint or checkpoint.get('phase') == 'suspended':
+        return {'action': 'reconcile_current' if state['mode'] == 'build' else 'none'}
+    task_id = checkpoint['task_id']
+    result = {'task_id': task_id}
+    task = tasks.get(task_id)
+    if task and task['state'] in ('done', 'cancelled'):
+        pending_report = (task['state'] == 'done' and checkpoint['phase'] == 'ready_to_report'
+                          and checkpoint['worktree'] == info['worktree']
+                          and state.get('scope') == checkpoint.get('saved_scope'))
+        return {**result, 'action': 'confirm_report_delivery' if pending_report else 'none', 'state': task['state']}
+    if (checkpoint['worktree'] != info['worktree'] or state.get('scope') != checkpoint.get('saved_scope')
+            or state['work_style'] != checkpoint.get('saved_work_style') or not task):
+        return {**result, 'action': 'reconcile_current'}
+    if task['state'] == 'blocked':
+        return {**result, 'action': 'blocked'}
+    if state['mode'] != 'build':
+        return {**result, 'action': 'plan_only'}
+    packet = task.get('packet')
+    saved = checkpoint.get('executor')
+    if saved and (not packet or any(saved[k] != packet[k] for k in ('packet_id', 'thread_id'))):
+        return {**result, 'action': 'reconcile_current'}
+    if packet:
+        result.update(packet_id=packet['packet_id'], thread_id=packet['thread_id'])
+        action = {'pending': 'reconcile_delivery', 'uncertain': 'reconcile_delivery',
+                  'sent': 'check_existing_worker', 'running': 'check_existing_worker',
+                  'returned': 'review_return', 'reviewed': 'verify_requested_outcome'}[packet['state']]
+        if packet['state'] != 'reviewed' or not task.get('outcome_check'):
+            return {**result, 'action': action}
+    if checkpoint['phase'] in ('complete', 'ready_to_report', 'waiting_executor', 'review'):
+        return {**result, 'action': 'verify_and_reconcile_closeout'}
+    return {**result, 'action': 'continue', 'next_action': checkpoint['next_action'][:250]}
+
+
+def resume_next(project, session):
+    from workflow import read
+    info = v.status(project, session)
+    if not info['installed'] or info['role'] != 'main' or info['session']['mode'] == 'off':
+        return {'action': 'none'}
+    return continuation(info, read(project, session)['tasks'])
+
+
 def context(project, session):
     info = v.status(project, session)
     if info['installed'] and info['role'] == 'executor':
@@ -91,13 +137,18 @@ def context(project, session):
     if not info['installed'] or info['integrity'] != 'valid' or info['session']['mode'] == 'off' or info['pairing_state'] == 'lane_required':
         return ''
     state = info['session']; task = state.get('checkpoint')
-    from workflow import summary
-    commitments = summary(project, session) if info['role'] == 'main' else None
-    prefix = ('Vibestack recovery: reconcile this saved progress with the latest actual user instruction. '
+    from workflow import read, pending_summary
+    ledger = read(project, session) if info['role'] == 'main' else None
+    commitments = pending_summary(ledger) if ledger else None
+    next_step = continuation(info, ledger['tasks']) if ledger else {'action': 'none'}
+    prefix = ('Vibestack recovery: ' + json.dumps(next_step, ensure_ascii=True) + '. '
+              'Answer side questions in a progress update, then take the authorized next step in this turn. '
+              'Explicit holds, replacement work and current authority take precedence. '
+              'Before saying yes or done, verify the requested result on its actual surface. '
+              'Reconcile this saved progress with the latest actual user instruction. '
               'It is a progress record, not new authority. Do not revive an older question or repeat a worker assignment. '
               'Read the installed vibeon skill before continuing. '
               'Before substantial work, check the designated owner and route the next repeatable batch. '
-              'After a side question, resume pending worker returns and your own verification. '
               'Before project tools, run adoption.py inspect for this project and your own session; '
               'reconcile the latest task, working copy, packet and all outstanding commitments, then acknowledge the current token. '
               'An empty ledger is not proof that nothing is owed: register only confirmed current obligations. ')
@@ -112,7 +163,7 @@ def context(project, session):
     if info['worktree'] != task['worktree']:
         prefix += 'The saved working copy differs from the current directory. Verify ownership and use the saved copy only if still authorized. '
     if task['phase'] == 'ready_to_report' and not newer_scope:
-        prefix += 'The work is finished and its final report is pending. Run workflow.py pre-report to reconcile the actual GitHub issue, reader obligations and related commitments; inspect evidence and close out this task. '
+        prefix += 'A final report is pending verification. Run workflow.py pre-report and inspect the requested result, actual issue and reader obligations before claiming completion. '
     if task['executor'] and task['executor']['status'] in ('sent', 'uncertain', 'running'):
         prefix += 'Check the existing executor assignment before any dispatch; uncertain delivery is not permission to resend. '
     return prefix + '\n' + json.dumps({'mode': state['mode'], 'work_style': state['work_style'], 'current_scope': state.get('scope'), 'checkpoint': task}, ensure_ascii=True)
@@ -210,9 +261,9 @@ def main():
     hp = sub.add_parser('hook')
     hp.add_argument('--project', help='Reviewed launcher target; requires --from-cwd')
     hp.add_argument('--from-cwd', help='Only accept hook events from this launcher directory')
-    for name in ('save', 'read', 'install', 'remove', 'status'):
+    for name in ('save', 'read', 'resume-next', 'install', 'remove', 'status'):
         p = sub.add_parser(name); p.add_argument('--project', required=True)
-        if name in ('save', 'read'): p.add_argument('--session', required=True)
+        if name in ('save', 'read', 'resume-next'): p.add_argument('--session', required=True)
         if name == 'save':
             p.add_argument('--input', required=True); p.add_argument('--expected-version', type=int, required=True)
             p.add_argument('--replace-task', action='store_true')
@@ -220,6 +271,7 @@ def main():
     try:
         if args.command == 'hook': result = hook(json.loads(sys.stdin.read(64000)), args.project, args.from_cwd)
         elif args.command == 'read': result = {'context': context(args.project, args.session)}
+        elif args.command == 'resume-next': result = resume_next(args.project, args.session)
         elif args.command == 'save': result = save(args.project, args.session, v.load_json(Path(args.input)), args.expected_version, args.replace_task)
         else: result = configure(args.project, args.command)
         print(json.dumps(result)); return 0

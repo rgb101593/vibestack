@@ -20,6 +20,10 @@ class WorkflowTests(unittest.TestCase):
         result=w.mutate(self.root,'main-1',self.version,{'action':action,'task_id':'task1',**kw});self.version=result['version'];return result
     def add(self):self.update('add',objective='Fix requested heading',authority='Explicit user request turn1')
 
+    def heading_check(self):
+        return {'surface': 'Fix requested heading', 'basis': 'direct', 'coverage': 'full',
+                'verdict': 'yes', 'observed': 'The requested heading appears in the rendered fixture'}
+
     def test_executor_route_requires_delivery_and_specialist_requires_a_return(self):
         self.add()
         self.update('document', document_id='help', state='not_needed', evidence=['No procedure change'], next_action='None')
@@ -31,7 +35,7 @@ class WorkflowTests(unittest.TestCase):
         self.update('route', route='specialist', reason='Visual changes belong to the studio', evidence=['Project ownership rule'])
         with self.assertRaises(v.Conflict):
             self.update('state', state='done', evidence=['Main checked the change'])
-        result = self.update('state', state='done', evidence=['Main checked the rendered view'], owner_receipt='Studio return on this revision')
+        result = self.update('state', state='done', outcome_check=self.heading_check(), evidence=['Main checked the rendered view'], owner_receipt='Studio return on this revision')
         self.assertEqual(result['tasks']['task1']['owner_receipt'], 'Studio return on this revision')
 
     def test_batch_cannot_use_tiny_route_and_legacy_routes_still_close(self):
@@ -45,7 +49,7 @@ class WorkflowTests(unittest.TestCase):
         del ledger['tasks']['task1']['routing']['targets']
         path.write_text(json.dumps(ledger))
         self.update('document', document_id='help', state='not_needed', evidence=['No procedure change'], next_action='None')
-        self.update('state', state='done', evidence=['Checked heading'])
+        self.update('state', state='done', outcome_check=self.heading_check(), evidence=['Checked heading'])
 
     def test_inflight_executor_cannot_be_relabelled(self):
         self.assign()
@@ -104,7 +108,7 @@ class WorkflowTests(unittest.TestCase):
         with self.assertRaises(v.Conflict):self.update('state',state='done',evidence=['queued is not delivered'])
         with self.assertRaises(v.Conflict):self.update('document',document_id='living-docs',state='published',next_action='Close',evidence=['no actual readback'])
         self.update('document',document_id='living-docs',state='published',next_action='No further work',readback_receipt='verified-current-package.json',evidence=['readback reviewed'])
-        self.update('state',state='done',evidence=['app and docs verified'])
+        self.update('state',state='done',outcome_check=self.heading_check(), evidence=['app and docs verified'])
         self.assertEqual(w.summary(self.root,'main-1')['pending_count'],0)
     def test_off_does_not_clear_commitments(self):
         self.add();v.set_session(self.root,'main-1','off',None)
@@ -133,7 +137,7 @@ class WorkflowTests(unittest.TestCase):
         self.update('acceptance',mode='scheduled',category='weekly_gl',checks=checks,intended_week=intended,workbook_week=intended)
         self.assertTrue(w.guard_widen(self.root,'main-1','task1')['eligible'])
         self.assertEqual(3,len(w.read(self.root,'main-1')['tasks']['task1']['acceptance_history']))
-        self.update('state',state='done',evidence=['actual outcome reviewed'])
+        self.update('state',state='done',outcome_check=self.heading_check(), evidence=['actual outcome reviewed'])
 
     def test_acceptance_scope_cannot_remove_guards(self):
         self.add()
@@ -189,7 +193,7 @@ class WorkflowTests(unittest.TestCase):
         with self.assertRaises(v.Conflict):self.update('state',state='done',evidence=['later observation cannot erase prior effects'])
         self.update('acceptance',mode='non_scheduled',category='deals_recovery',checks=checks,source_canaries=self.canaries(),remediation_evidence='Side effects corrected and independently reviewed at receipt 42')
         self.assertTrue(w.guard_widen(self.root,'main-1','task1')['eligible'])
-        self.update('state',state='done',evidence=['fresh canaries and remediation independently reviewed'])
+        self.update('state',state='done',outcome_check=self.heading_check(), evidence=['fresh canaries and remediation independently reviewed'])
         self.assertTrue(w.read(self.root,'main-1')['tasks']['task1']['acceptance_history'][2]['source_canaries'][1]['side_effects'])
 
     def test_deals_mismatch_allow_blocks_even_if_parents_agree(self):

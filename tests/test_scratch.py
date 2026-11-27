@@ -48,6 +48,11 @@ class ScratchLifecycleTests(unittest.TestCase):
         self.update('route', route='main_tiny', targets=1, reason='A bounded fix')
         self.update('document', document_id='docs', state='not_needed', evidence=['No reader impact'], next_action='None')
 
+    def finish(self):
+        self.update('state', state='done', evidence=['Fixture result inspected'], outcome_check={
+            'surface': 'Requested fix', 'basis': 'direct', 'coverage': 'full', 'verdict': 'yes',
+            'observed': 'The fixture result contains the requested fix'})
+
     def confirm(self):
         self.update('scratch_confirm', outputs_durable=True, no_dependent_worker=True,
                     no_pending_publication=True, evidence=['Outputs and obligations checked'])
@@ -56,7 +61,7 @@ class ScratchLifecycleTests(unittest.TestCase):
         path = Path(scratch.access(self.root, 'main-1', 'task1', 'allocate')['path'])
         (path / 'temp.txt').write_text('temporary')
         self.complete_fields()
-        self.update('state', state='done', evidence=['Verified'])
+        self.finish()
         self.assertIsNone(self.state()['closed_at'])
         self.confirm()
         self.assertIsNotNone(self.state()['closed_at'])
@@ -68,7 +73,7 @@ class ScratchLifecycleTests(unittest.TestCase):
         scratch.access(self.root, 'main-1', 'task1', 'allocate')
         self.complete_fields()
         self.confirm()
-        self.update('state', state='done', evidence=['Verified'])
+        self.finish()
         self.assertIsNotNone(self.state()['closed_at'])
         self.update('document', document_id='new-doc', state='needed', evidence=['New documentation impact'], next_action='Draft')
         self.assertIsNone(self.state()['closed_at'])
@@ -76,7 +81,7 @@ class ScratchLifecycleTests(unittest.TestCase):
 
     def test_legacy_is_not_allocated_by_updates(self):
         self.complete_fields()
-        self.update('state', state='done', evidence=['Verified'])
+        self.finish()
         self.confirm()
         self.assertEqual([], list((self.store_root / 'tasks').iterdir()))
 
@@ -102,7 +107,7 @@ class ScratchLifecycleTests(unittest.TestCase):
         scratch.access(self.root, 'main-1', 'task1', 'allocate')
         scratch.access(self.root, 'main-1', 'task1', 'keep')
         self.complete_fields(); self.confirm()
-        self.update('state', state='done', evidence=['Verified'])
+        self.finish()
         self.assertTrue(self.state()['kept'])
         self.update('state', state='open', evidence=['Continued'])
         self.assertTrue(self.state()['kept'])
@@ -121,7 +126,7 @@ class ScratchLifecycleTests(unittest.TestCase):
     def test_repeated_confirm_does_not_extend_retention(self):
         scratch.access(self.root, 'main-1', 'task1', 'allocate')
         self.complete_fields(); self.confirm()
-        self.update('state', state='done', evidence=['Verified'])
+        self.finish()
         first_closed_at = self.state()['closed_at']
         self.confirm()
         self.assertEqual(first_closed_at, self.state()['closed_at'])
@@ -139,7 +144,7 @@ class ScratchLifecycleTests(unittest.TestCase):
         with patch.object(scratch, 'read_settings', side_effect=FileNotFoundError):
             self.update('route', route='main_tiny', targets=1, reason='Legacy task')
             self.update('document', document_id='docs', state='not_needed', evidence=['No impact'], next_action='None')
-            self.update('state', state='done', evidence=['Verified'])
+            self.finish()
             self.confirm()
 
     def test_namespaces_are_bound_to_both_common_and_main(self):
@@ -149,7 +154,7 @@ class ScratchLifecycleTests(unittest.TestCase):
     def test_completed_retention_release_requires_new_confirmation(self):
         scratch.access(self.root, 'main-1', 'task1', 'allocate')
         self.complete_fields(); self.confirm()
-        self.update('state', state='done', evidence=['Verified'])
+        self.finish()
         scratch.access(self.root, 'main-1', 'task1', 'keep')
         scratch.access(self.root, 'main-1', 'task1', 'release')
         self.assertNotIn('scratch_confirmation', w.read(self.root, 'main-1')['tasks']['task1'])
