@@ -51,6 +51,11 @@ def arm(common, main, task):
             pass
 
 
+def retention(common, main, task):
+    store = configured_store(common, main, require_enrollment=False)
+    return store.retention(namespace(common, main), task) if store else 'absent'
+
+
 def access(project, session, task_id, action, argv=None):
     root, common, _ = v.identify(project)
     v.validate_parent_paths(root, common)
@@ -63,7 +68,7 @@ def access(project, session, task_id, action, argv=None):
             main = info['pair']['main_thread']
             ledger = w.read(project, main)
             task = ledger['tasks'].get(task_id)
-            if not task or (task['state'] not in ('open', 'blocked') and not (info['role'] == 'main' and action in ('keep', 'release') and task['state'] == 'done')):
+            if not task or (task['state'] not in ('open', 'blocked') and not (info['role'] == 'main' and action in ('keep', 'release') and task['state'] in ('done', 'cancelled'))):
                 raise v.Conflict('Scratch requires an active commitment, or completed task for retention')
             if info['role'] == 'main':
                 main_info = info

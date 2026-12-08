@@ -1,6 +1,6 @@
 # Task recovery
 
-Use the existing session record for one bounded checkpoint, in project and errand styles. This is a short account of the actual task, not a second project plan or a transcript. Save it when substantive work begins, before a worker dispatch, when the worker returns, and when the result is ready for the user. Ordinary answers need no checkpoint.
+Use the existing session record for one bounded checkpoint. This is a short account of the actual task, not a second project plan or a transcript. Save it when substantive work begins, before a worker dispatch, when the worker returns, and when the result is ready for the user. Ordinary answers need no checkpoint.
 
 The helper is `scripts/recovery.py` inside the installed skill. Read `vibestack.py status --project PATH --session SESSION` first. Save this JSON shape with `recovery.py save --project PATH --session SESSION --input FILE --expected-version N`:
 

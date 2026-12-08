@@ -73,6 +73,47 @@ class ScratchStoreTests(unittest.TestCase):
         self.assertEqual(self.sweep_at(999999 + scratch.RETENTION_SECONDS, True)['deleted_tasks'], 1)
         self.assertFalse(p.exists())
 
+    def test_reconcile_device_checks_volume_nonce_inodes_and_lease_without_deletion(self):
+        with patch.object(scratch, 'volume_uuid', return_value='33ed46a1-a950-44ad-ac44-10ee103e32f6'):
+            # Use a fresh root marker with the fixture volume identity.
+            self.root = self.root.with_name('volume')
+            self.store = scratch.Store(self.root)
+            self.store.init_root()
+            for name in ('ok', 'kept', 'busy', 'legacy', 'wrongvolume', 'wronginode', 'wrongnonce'):
+                folder = self.task(name)
+                (folder / 'file').write_bytes(b'persist')
+                self.close_at(1, name)
+                if name == 'kept':
+                    self.store.keep(NS, name)
+                file = self.root / 'state' / NS / (name + '.json')
+                row = self.store._read_json(file)
+                row['lock_dev'] = row['dev'] = -1
+                if name == 'legacy':
+                    del row['volume_uuid']
+                if name == 'wrongvolume':
+                    row['volume_uuid'] = 'another-volume'
+                if name == 'wronginode':
+                    row['ino'] += 1
+                if name == 'wrongnonce':
+                    self.store._write_json(folder / scratch._OWNER_MARKER, {'nonce':'another'})
+                self.store._write_json(file, row)
+            lock = self.root / 'locks' / NS / 'busy.lock'
+            state = self.root / 'state' / NS / 'ok.json'
+            with self.store._lock(lock, exclusive=False):
+                before = state.read_bytes()
+                preview = self.store.sweep(identity_only=True)
+                self.assertEqual(state.read_bytes(), before)
+                self.assertEqual(preview['identity_updates'], 2)
+                fixed = self.store.sweep(apply=True, identity_only=True)
+                self.assertEqual(fixed['skipped']['active'], 1)
+                self.assertEqual(fixed['skipped']['device_changed'], 1)
+                self.assertEqual(fixed['skipped']['volume_unverified'], 1)
+                self.assertEqual(fixed['deleted_tasks'], 0)
+                self.assertEqual(self.store._read_json(state)['closed_at'], 1)
+                self.assertEqual(self.store.sweep(apply=True)['deleted_tasks'], 1)
+            for name in ('kept', 'busy', 'legacy', 'wrongvolume', 'wronginode', 'wrongnonce'):
+                self.assertTrue((self.root / 'tasks' / NS / name / 'file').is_file())
+
     def test_absent_task_does_not_create(self):
         with self.assertRaises(FileNotFoundError):
             self.store.reopen(NS, 'missing')

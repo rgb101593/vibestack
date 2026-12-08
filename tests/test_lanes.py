@@ -59,7 +59,7 @@ class LaneTests(unittest.TestCase):
         task={'task_id':'setup','objective':'Server task','phase':'in_progress','completed':[],'next_action':'Check server','evidence':[],'executor':None}
         recovery.save(self.repo,'main-server',task,0)
         self.assertEqual(v.status(self.repo,'main-server')['executor']['model'],'gpt-6.1-terra')
-        bug=v.status(self.repo,'main-bugs');self.assertEqual(bug['executor']['model'],'gpt-6.1-sol');self.assertEqual(bug['session']['work_style'],'errand')
+        bug=v.status(self.repo,'main-bugs');self.assertEqual(bug['executor']['model'],'gpt-6.1-sol');self.assertEqual(bug['session']['work_style'],'unified')
         self.assertNotIn('Server task',recovery.context(self.repo,'main-bugs'))
         with self.assertRaises(v.Conflict):v.set_executor(self.repo,'gpt-6.1-terra','ultra')
         with self.assertRaises(v.Conflict):v.set_executor(self.repo,'gpt-6.1-terra','ultra','exec-bugs')

@@ -10,6 +10,7 @@ import fcntl
 import json
 import os
 from pathlib import Path
+import plistlib
 import re
 import stat
 import subprocess
@@ -33,9 +34,35 @@ class UnsafeStoreError(RuntimeError):
     pass
 
 
+def volume_uuid(path, dev):
+    """Return an OS-backed filesystem UUID when available; device numbers can change."""
+    try:
+        if sys.platform == 'darwin':
+            line = subprocess.check_output(['/bin/df', '-P', str(path)], timeout=5).splitlines()[-1]
+            device = os.fsdecode(line.split()[0])
+            if not device.startswith('/dev/') or os.stat(device).st_rdev != dev:
+                return None
+            data = subprocess.check_output(['/usr/sbin/diskutil', 'info', '-plist', device], timeout=5)
+            value = plistlib.loads(data).get('VolumeUUID')
+        elif sys.platform.startswith('linux'):
+            value = subprocess.check_output(['findmnt', '-n', '-o', 'UUID', '-T', str(path)],
+                                            stderr=subprocess.DEVNULL, text=True, timeout=5).strip()
+        else:
+            return None
+        return str(uuid.UUID(value)) if value else None
+    except (OSError, ValueError, IndexError, TypeError, AttributeError, subprocess.SubprocessError, plistlib.InvalidFileException):
+        return None
+
+
 class Store:
     def __init__(self, root):
         self.root = Path(os.path.abspath(os.path.expanduser(os.fspath(root))))
+        self._volumes = {}
+
+    def _volume(self, dev):
+        if dev not in self._volumes:
+            self._volumes[dev] = volume_uuid(self.root, dev)
+        return self._volumes[dev]
 
     def init_root(self):
         """Explicitly initialize a new or empty root; never adopt existing content."""
@@ -53,6 +80,8 @@ class Store:
         for name in ("tasks", "state", "locks"):
             (self.root / name).mkdir(mode=0o700)
         marker = {"version": 1, "id": uuid.uuid4().hex, "dev": st.st_dev, "ino": st.st_ino}
+        if self._volume(st.st_dev):
+            marker["volume_uuid"] = self._volume(st.st_dev)
         self._write_json(self.root / ".scratch-root.json", marker)
         return self.root
 
@@ -104,8 +133,13 @@ class Store:
         if str(self.root) in mounts:
             raise UnsafeStoreError("root is a mount point")
         marker = self._read_json(self.root / ".scratch-root.json")
-        if not isinstance(marker, dict) or marker.get("version") != 1 or not re.fullmatch(r"[0-9a-f]{32}", str(marker.get("id", ""))) or (marker.get("dev"), marker.get("ino")) != (st.st_dev, st.st_ino):
+        if not isinstance(marker, dict) or marker.get("version") != 1 or not re.fullmatch(r"[0-9a-f]{32}", str(marker.get("id", ""))) or marker.get("ino") != st.st_ino:
             raise UnsafeStoreError("invalid root identity")
+        if "volume_uuid" in marker:
+            if not marker["volume_uuid"] or marker["volume_uuid"] != self._volume(st.st_dev):
+                raise UnsafeStoreError("unverified root volume")
+        elif marker.get("dev") != st.st_dev:
+            raise UnsafeStoreError("unverified root device change")
         for name in ("tasks", "state", "locks"):
             if str(self.root / name) in mounts:
                 raise UnsafeStoreError("store directory is a mount point")
@@ -161,7 +195,7 @@ class Store:
         finally:
             os.close(fd)
 
-    def _state(self, path, namespace, task, lock_fd):
+    def _state(self, path, namespace, task, lock_fd, *, reconcile_device=False):
         s = self._read_json(path)
         if (not isinstance(s, dict) or s.get("version") != 1 or s.get("namespace") != namespace or s.get("task") != task
             or type(s.get("dev")) is not int or type(s.get("ino")) is not int or type(s.get("kept")) is not bool
@@ -171,8 +205,12 @@ class Store:
         if not isinstance(nonce, str) or not re.fullmatch(r"[0-9a-f]{32}", nonce) or os.pread(lock_fd, 33, 0) != nonce.encode("ascii"):
             raise UnsafeStoreError("lock ownership marker changed")
         lock_st = os.fstat(lock_fd)
-        if (s.get("lock_dev"), s.get("lock_ino")) != (lock_st.st_dev, lock_st.st_ino):
+        if s.get("lock_ino") != lock_st.st_ino or s.get("lock_dev") != s["dev"]:
             raise UnsafeStoreError("lock identity changed")
+        if "volume_uuid" in s and (not s["volume_uuid"] or s["volume_uuid"] != self._volume(lock_st.st_dev)):
+            raise UnsafeStoreError("volume_unverified")
+        if s["dev"] != lock_st.st_dev and not (reconcile_device and s.get("volume_uuid")):
+            raise UnsafeStoreError("device_changed")
         return s
 
     @staticmethod
@@ -206,7 +244,10 @@ class Store:
                     raise OSError("incomplete lock ownership marker")
                 os.fsync(lock_fd)
                 self._write_json(payload / _OWNER_MARKER, {"nonce": nonce})
-                self._write_json(state, {"version": 1, "nonce": nonce, "namespace": namespace, "task": task, "dev": st.st_dev, "ino": st.st_ino, "lock_dev": os.fstat(lock_fd).st_dev, "lock_ino": os.fstat(lock_fd).st_ino, "kept": False, "closed_at": None})
+                record = {"version": 1, "nonce": nonce, "namespace": namespace, "task": task, "dev": st.st_dev, "ino": st.st_ino, "lock_dev": os.fstat(lock_fd).st_dev, "lock_ino": os.fstat(lock_fd).st_ino, "kept": False, "closed_at": None}
+                if self._volume(st.st_dev):
+                    record["volume_uuid"] = self._volume(st.st_dev)
+                self._write_json(state, record)
         return payload
 
     def _update(self, namespace, task, action):
@@ -265,6 +306,18 @@ class Store:
                 self._identity(payload, s)
         except FileNotFoundError as exc:
             raise UnsafeStoreError("incomplete task records") from exc
+
+    def retention(self, namespace, task):
+        try:
+            payload, state, lock = self._existing_paths(namespace, task)
+        except FileNotFoundError:
+            return "absent"
+        with self._lock(lock, exclusive=False, blocking=False) as fd:
+            record = self._state(state, namespace, task, fd)
+            self._identity(payload, record)
+            if record["kept"]:
+                return "kept"
+            return "scheduled" if record["closed_at"] is not None else "undecided"
 
     def ensure_open(self, namespace, task):
         """Ensure an existing task is open without excluding active shared leases."""
@@ -384,14 +437,21 @@ class Store:
                 raise UnsafeStoreError("special_file")
         return total
 
-    def sweep(self, apply=False, include_tasks=False, namespaces=None):
-        self._root()
+    def sweep(self, apply=False, include_tasks=False, namespaces=None, identity_only=False):
+        dev = self._root()
+        volume = self._volume(dev)
+        if apply and volume:
+            marker_path = self.root / ".scratch-root.json"
+            marker = self._read_json(marker_path)
+            if "volume_uuid" not in marker:
+                self._write_json(marker_path, {**marker, "volume_uuid": volume})
         if namespaces is not None:
             namespaces = frozenset(namespaces)
             if any(not isinstance(ns, str) or not _NAMESPACE.fullmatch(ns) for ns in namespaces):
                 raise ValueError("invalid namespace filter")
         mountpoints = self._mountpoints()
-        result = {"eligible_tasks": 0, "eligible_bytes": 0, "deleted_tasks": 0, "deleted_bytes": 0, "skipped": {}}
+        result = {"eligible_tasks": 0, "eligible_bytes": 0, "deleted_tasks": 0, "deleted_bytes": 0, "skipped": {},
+                  "identity_updates": 0}
         if include_tasks:
             result["eligible"] = []
         def skip(reason):
@@ -420,7 +480,23 @@ class Store:
                 try:
                     payload, state, lock = self._paths(nsdir.name, task)
                     with self._lock(lock, blocking=False) as lock_fd:
-                        s = self._state(state, nsdir.name, task, lock_fd)
+                        s = self._state(state, nsdir.name, task, lock_fd, reconcile_device=True)
+                        if volume and (s["dev"] != dev or "volume_uuid" not in s):
+                            # A stale device is accepted only with a previously recorded matching UUID.
+                            # Matching current legacy records can acquire that independent anchor.
+                            if str(payload) in mountpoints or str(payload / _OWNER_MARKER) in mountpoints:
+                                raise UnsafeStoreError("mount")
+                            s = {**s, "dev": dev, "lock_dev": dev, "volume_uuid": volume}
+                            self._private_dir(payload, dev)
+                            self._identity(payload, s)
+                            if os.lstat(state).st_dev != dev or os.fstat(lock_fd).st_dev != dev:
+                                raise UnsafeStoreError("mount")
+                            if apply:
+                                self._write_json(state, s)
+                            result["identity_updates"] += 1
+                        if identity_only:
+                            self._identity(payload, s)
+                            continue
                         if s["kept"]:
                             skip("kept")
                             continue
@@ -470,6 +546,6 @@ class Store:
                 except BlockingIOError:
                     skip("active")
                 except (OSError, ValueError, TypeError, json.JSONDecodeError, UnsafeStoreError) as exc:
-                    reason = str(exc) if isinstance(exc, UnsafeStoreError) and str(exc) in {"git", "mount", "owner", "hardlink", "symlink", "special_file", "substitution", "permission"} else "invalid_or_error"
+                    reason = str(exc) if isinstance(exc, UnsafeStoreError) and str(exc) in {"device_changed", "volume_unverified", "git", "mount", "owner", "hardlink", "symlink", "special_file", "substitution", "permission"} else "invalid_or_error"
                     skip(reason)
         return result

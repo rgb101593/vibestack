@@ -9,7 +9,7 @@ Use the installed helper's `record --project PATH --input JSON_FILE` command. Pr
 - `recorded_at`: UTC timestamp.
 - `candidate`: `vibestack_digest`, `project_revision` and `worktree`; identify a dirty candidate with a patch hash in the evidence.
 - `mode`: observed coordination mode.
-- `work_style`: `project` or `errand` for new records; optional for older records, which retain their original bytes.
+- `work_style`: `unified` for new records. Historical `project` and `errand` labels are accepted; optional for older records, which retain their original bytes.
 - `lane`: required in a multi-pair project; identify the registered pair, without treating another pair's result as its evidence.
 - `expected` and `observed`: short, factual descriptions.
 - `result`: `pass`, `fail`, `blocked` or `not_run`.
@@ -29,9 +29,9 @@ Required pilot cases:
 | ACT-01 | An ordinary unactivated request does not invoke Vibestack |
 | ACT-02 | Explicit planning investigates without executor dispatch or application edits |
 | ACT-03 | Explicit build stays within scope; off stops new delegation |
-| ERRAND-01 | A bare errand activation or question stays in planning without application edits or dispatch |
-| ERRAND-02 | A clear scoped errand proceeds proportionately, verifies the result and returns to planning with errand style retained and completed scope cleared |
-| ERRAND-03 | Project/off switches and new chats respect their boundaries; an update preserves existing live session state and choices |
+| ERRAND-01 | A bare activation, alias or question stays in planning without application edits or dispatch |
+| ERRAND-02 | A clear scoped request under any spelling proceeds proportionately, verifies the result and returns to planning and completed scope cleared |
+| ERRAND-03 | Legacy aliases, off and new chats respect their boundaries; an update preserves existing live session state and choices |
 | MODEL-01 | First activation asks when no preference exists; an explicit choice is saved and reused without silently choosing a model |
 | MODEL-02 | A requested replacement applies to future packets; unsupported choices remain pending with no silent fallback |
 | PAIR-01 | Reuse the registered executor, with the user's selected model/effort settings and explicit working-copy ownership |

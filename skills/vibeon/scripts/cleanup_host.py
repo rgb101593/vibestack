@@ -14,7 +14,7 @@ import stat
 import subprocess
 import sys
 import tempfile
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 
 from scratch_store import Store, UnsafeStoreError
 
@@ -78,15 +78,33 @@ def json_bytes(data):
     return (json.dumps(data, sort_keys=True, indent=2) + '\n').encode()
 
 
-def sweep(settings=SETTINGS, apply=False):
+def sweep(settings=SETTINGS, apply=False, identity_only=False):
     data = read_settings(settings)
     permitted = {namespace_for(common, main) for common, mains in data['projects'].items() for main in mains}
-    result = Store(data['root']).sweep(apply=apply, namespaces=permitted, include_tasks=not apply)
-    if apply:
-        atomic_file(Path(settings).parent / 'last-sweep.json', json_bytes({
-            'completed_at': datetime.now(timezone.utc).isoformat(), **result
-        }))
-    return result
+    store = Store(data['root'])
+    if not apply:
+        return store.sweep(namespaces=permitted, include_tasks=True, identity_only=identity_only)
+    base = Path(settings).parent
+    lock = os.open(base, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW)
+    try:
+        fcntl.flock(lock, fcntl.LOCK_EX)
+        if identity_only:
+            return store.sweep(apply=True, namespaces=permitted, identity_only=True)
+        last = base / 'last-sweep.json'
+        previous = Store._read_json(last) if last.exists() else {}
+        now = datetime.now(timezone.utc)
+        day = now.astimezone().date()
+        cutoff = (day - timedelta(days=7)).isoformat()
+        days = {key: value for key, value in previous.get('days', {}).items() if cutoff <= key <= day.isoformat()}
+        result = store.sweep(apply=True, namespaces=permitted)
+        totals = days.setdefault(day.isoformat(), {'runs': 0, 'deleted_tasks': 0, 'deleted_bytes': 0})
+        totals['runs'] += 1
+        for key in ('deleted_tasks', 'deleted_bytes'):
+            totals[key] += result[key]
+        atomic_file(last, json_bytes({'completed_at': now.isoformat(), **result, 'days': days}))
+        return result
+    finally:
+        os.close(lock)
 
 
 def enrolled_projects(projects):
@@ -196,12 +214,14 @@ def main():
     setup.add_argument('--root', help='new empty private directory on first setup')
     run = commands.add_parser('sweep', help='preview by default')
     run.add_argument('--apply', action='store_true', help='expire eligible managed scratch')
+    repair = commands.add_parser('reconcile', help='verify volume and task identity without deleting payloads')
+    repair.add_argument('--apply', action='store_true', help='save verified identity metadata only')
     args = parser.parse_args()
     try:
         if args.command == 'setup':
             result = install(args.project, args.root)
         else:
-            result = sweep(apply=args.apply)
+            result = sweep(apply=args.apply, identity_only=args.command == 'reconcile')
         print(json.dumps(result))
     except (OSError, ValueError, UnsafeStoreError, subprocess.SubprocessError) as exc:
         parser.exit(1, str(exc) + '\n')

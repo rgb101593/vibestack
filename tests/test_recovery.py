@@ -45,7 +45,7 @@ class RecoveryTests(unittest.TestCase):
         out = json.loads(proc.stdout)['hookSpecificOutput']['additionalContext']
         self.assertIn('final report is pending', out)
         self.assertIn('heading-1', out)
-        self.assertIn('errand', out)
+        self.assertIn('unified', out)
         self.assertEqual(session.read_bytes(), before)
         self.assertEqual((self.root / 'file.txt').read_text(), 'original\n')
 
@@ -56,7 +56,7 @@ class RecoveryTests(unittest.TestCase):
         self.assertEqual(r.context(str(self.root), 'main'), '')
         v.set_session(str(self.root), 'main', 'plan', None)
         self.assertNotIn('heading-1', r.context(str(self.root), 'main'))
-        self.assertEqual(v.status(str(self.root), 'main')['session']['work_style'], 'project')
+        self.assertEqual(v.status(str(self.root), 'main')['session']['work_style'], 'unified')
 
     def test_checkpoint_compare_and_swap_and_new_task_boundary(self):
         self.save()

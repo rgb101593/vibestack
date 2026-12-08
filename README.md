@@ -6,9 +6,9 @@ It’s built for people who ship software with coding agents. You describe the o
 
 **Available for Codex.** We’re adapting Vibestack for use on any coding-agent platform. Codex is the first implemented integration. This edition includes its skill, Python helpers, optional hooks and tests. [Set up the Codex pilot](docs/setup.md) · [Codex skill](skills/vibeon/SKILL.md) · [Cross-platform design](docs/shareable-release.md)
 
-## Try one errand
+## Try a small fix
 
-[Set up the Codex pilot](docs/setup.md) in a throwaway project that has one broken local help link, then send `$vibeon errand Fix the broken help link and check that it opens.` in your registered Main chat. You should get back a short report naming the file it changed, the corrected link target, and a check showing the help page now opens without an error.
+[Set up the Codex pilot](docs/setup.md) in a throwaway project that has one broken local help link, then send `$vibeon Fix the broken help link and check that it opens.` in your registered Main chat. You should get back a short report naming the file it changed, the corrected link target, and a check showing the help page now opens without an error.
 
 ## Why Vibestack
 
@@ -54,17 +54,15 @@ You choose when to start the workflow. In the Codex pilot, install the skill in 
 | In your Main chat | What happens |
 | --- | --- |
 | `/vibeon` followed by an idea or question | Start planning or investigating. |
-| `/vibeon build <task>` | Carry out the agreed, scoped project work. |
-| `/vibeon errand` alone or with a question | Switch to errand style and stay in planning. |
-| `/vibeon errand <clear change>` | Make one small-to-medium change and verify it. |
-| `/vibeon project` | Return to normal project planning. |
+| `/vibeon <clear change>` or `/vibeon build <task>` | Carry out the scoped work and check the result. |
+| `/vibeon errand` or `/vibeon project` | Older spellings for the same workflow. Add a request or use them alone to plan. |
 | `/vibeoff` | End activation and stop new delegation. Main accounts for work already in flight. |
 
-Project style suits multi-step work. Errand style suits requests like `/vibeon errand Fix the broken link on the help page and check that it opens.` After an errand, Main returns to planning and keeps errand style selected. A later instruction in ordinary language can authorize an agreed plan. Codex’s native skill invocation is `$vibeon`. In an existing chat, the optional trusted prompt hook recognizes a leading `/vibeon` and points Main to the skill. Main still has to record the requested mode. [Errand workflow](skills/vibeon/references/errands.md)
+For one broken link, Main can fix it and open the destination. For a batch of changes, it can split the work with your executor and check the return. If Main says something is blocked, it must check the specific client, account or source the step requires. Codex also accepts the native `$vibeon` invocation. An existing chat with the trusted prompt hook recognizes a leading `/vibeon`.
 
 ## Built around existing skills
 
-Main uses the project’s own skills for debugging, design, testing and review. The trusted recovery hook brings a saved checkpoint back into the chat after a restart or context compaction. Before continuing, Main or the executor must reconcile that checkpoint with the latest user instruction, open tasks and the current assignment, then acknowledge the installed release. The field review found a worker resuming an older task, which Main caught during review. On a configured Mac, the optional cleaner can remove a task’s registered temporary files seven days after confirmed closeout, once its outputs are saved and its dependencies cleared. [Recovery](skills/vibeon/references/recovery.md) · [Seven-day cleanup](skills/vibeon/references/cleanup.md)
+Main uses the project’s own skills for debugging, design, testing and review. The trusted recovery hook brings a saved checkpoint back into the chat after a restart or context compaction. Before continuing, Main or the executor must reconcile that checkpoint with the latest user instruction, open tasks and the current assignment, then acknowledge the installed release. The field review found a worker resuming an older task, which Main caught during review. On a configured Mac, the optional cleaner can remove a task’s registered temporary files seven days after confirmed closeout. For completed or cancelled work, Main explicitly keeps its scratch or confirms that outputs are saved and dependencies cleared. After a device number changes, cleanup requires independent volume and task identity checks. [Recovery](skills/vibeon/references/recovery.md) · [Seven-day cleanup](skills/vibeon/references/cleanup.md)
 
 ## Documentation that follows the work
 
@@ -78,7 +76,7 @@ Project-local Markdown can be verified in place. For unattended publishing, the 
 
 A task has two questions at the end. Did the change work? Did the agents follow the agreed process? For substantive work, Main records the expected and observed outcome, the version checked, supporting evidence and any rework. The cost helper calculates from task charges or from usage and rates you supply. A full comparison includes Main, the executor, review and retries. The field evaluation lacked a comparable Main-only baseline and complete task costs, so live savings remain unknown. The maintainer’s weekly pilot review is scheduled separately from project installation. [Evaluation guide](skills/vibeon/references/evaluation.md)
 
-To try Vibestack on an existing project, keep its current skills and release rules, reuse an established executor if you have one, and start with one errand you can verify yourself. Then try a longer task, resume it in the same chat and check whether Main can tell you exactly where it left off. [Adoption and continuity](skills/vibeon/references/adoption.md)
+To try Vibestack on an existing project, keep its current skills and release rules, reuse an established executor if you have one, and start with a small fix you can verify yourself. Then try a longer task, resume it in the same chat and check whether Main can tell you exactly where it left off. [Adoption and continuity](skills/vibeon/references/adoption.md)
 
 ## Platform support
 

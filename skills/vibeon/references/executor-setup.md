@@ -2,7 +2,7 @@
 
 Enrollment can record `executor_thread: null`. That means no executor exists, not a broken installation. Keep the workflow off at installation. Reuse a valid documentation mapping; ask for its location only when it is unresolved.
 
-On activation, ask for the model and effort with an explicit request to create the project's dedicated executor when execution starts, as described in the skill. A bare `/vibeon` remains planning. The first authorized project build provisions the executor; a small errand handled entirely in Main need not create one. An earlier instruction not to pre-create a worker during installation does not permit creating one then. A continuing prohibition on creation must be respected.
+On activation, ask for the model and effort with an explicit request to create the project's dedicated executor when execution starts, as described in the skill. A bare `/vibeon` remains planning. Provision when the authorized task needs delegation, or on the first build if the user explicitly requested that timing. A small fix can stay in Main. An earlier instruction not to pre-create a worker during installation does not permit creating one then. A continuing prohibition on creation must be respected.
 
 ## Create once, through the native host
 
