@@ -65,10 +65,10 @@ def save(project, session, task, expected_version, replace_task=False):
         if prior and prior['task_id'] != task['task_id'] and prior['phase'] not in ('complete', 'suspended') and not replace_task:
             raise v.Conflict('Unfinished task exists; reconcile or explicitly replace it after user steering')
         checkpoint = {**task, 'version': version + 1, 'worktree': str(root), 'project_revision': head,
-                      'saved_scope': state.get('scope'), 'saved_work_style': state['work_style'],
+                      'saved_scope': state.get('scope'), 'saved_work_style': 'project',
                       'recorded_at': datetime.now(timezone.utc).isoformat()}
         state['checkpoint'] = checkpoint
-        v.atomic_write(v.session_path(common, session), v.encoded(state))
+        v.write_session(v.session_path(common, session), state)
     return checkpoint
 
 
@@ -82,16 +82,18 @@ def continuation(info, tasks):
     task_id = checkpoint['task_id']
     result = {'task_id': task_id}
     task = tasks.get(task_id)
+    if task and task['state'] == 'cancelled' and task.get('packet') and task['packet']['state'] != 'reviewed':
+        return {**result, 'action': 'reconcile_cancelled_worker', 'packet_id': task['packet']['packet_id']}
     if task and task['state'] in ('done', 'cancelled'):
         pending_report = (task['state'] == 'done' and checkpoint['phase'] == 'ready_to_report'
                           and checkpoint['worktree'] == info['worktree']
                           and state.get('scope') == checkpoint.get('saved_scope'))
         return {**result, 'action': 'confirm_report_delivery' if pending_report else 'none', 'state': task['state']}
     if (checkpoint['worktree'] != info['worktree'] or state.get('scope') != checkpoint.get('saved_scope')
-            or state['work_style'] != checkpoint.get('saved_work_style') or not task):
+            or not task):
         return {**result, 'action': 'reconcile_current'}
     if task['state'] == 'blocked':
-        return {**result, 'action': 'blocked'}
+        return {**result, 'action': 'blocked' if task.get('blocker_check') else 'verify_blocker'}
     if state['mode'] != 'build':
         return {**result, 'action': 'plan_only'}
     packet = task.get('packet')
@@ -124,12 +126,12 @@ def context(project, session):
         from workflow import read
         main = info['pair']['main_thread']
         ledger = read(project, main)
-        assigned = [{'task_id': key, 'objective': row['objective'], 'packet': row['packet']}
+        assigned = [{'task_id': key, 'task_state': row['state'], 'objective': row['objective'], 'packet': row['packet']}
                     for key, row in ledger['tasks'].items()
                     if row['packet'] and row['packet']['thread_id'] == session
                     and row['packet']['state'] in ('pending', 'sent', 'uncertain', 'running', 'returned')]
         if not assigned: return ''
-        return ('Vibestack executor recovery: you are the worker, not Main. The current registered assignment takes precedence over a stale checkpoint or historical work. Reconcile the latest actual VIBESTACK_PACKET with this registered assignment and latest user authority before any further action. '
+        return ('Vibestack executor recovery: you are the worker, not Main. For a cancelled task cease new work, stop safely and return a scoped receipt. The current registered assignment takes precedence over a stale checkpoint or historical work. Reconcile the latest actual VIBESTACK_PACKET with this registered assignment and latest user authority before any further action. '
                 'Do not answer a historical unrelated task, create workers, or treat this record as new authority. '
                 'Return the exact task_id, packet_id, thread_id, worktree and current candidate fingerprint; Main must verify them before review. '
                 'If the actual assignment conflicts or authority is unclear, report it without editing. Read the installed delegation contract.\n'

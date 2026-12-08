@@ -41,7 +41,10 @@ class CleanupHostTest(unittest.TestCase):
         self.assertEqual((result['deleted_tasks'], result['deleted_bytes']), (1, 7))
         self.assertTrue((scratch / 'tasks' / other / 'old' / 'file').exists())
         host.sweep(self.settings, apply=True)
-        self.assertEqual(json.loads((self.base / 'last-sweep.json').read_text())['deleted_tasks'], 0)
+        receipt = json.loads((self.base / 'last-sweep.json').read_text())
+        self.assertEqual(receipt['deleted_tasks'], 0)
+        self.assertEqual(sum(row['deleted_bytes'] for row in receipt['days'].values()), 7)
+        self.assertEqual(sum(row['runs'] for row in receipt['days'].values()), 2)
 
     def test_home_alias_is_resolved_without_following_a_cleanup_directory_link(self):
         alias = self.base / 'alias'

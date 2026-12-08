@@ -31,7 +31,7 @@ ID = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$")
 HEX = re.compile(r"^[a-f0-9]{64}$")
 MODEL = re.compile(r"[A-Za-z0-9][A-Za-z0-9._-]{0,127}")
 EFFORTS = ('none', 'minimal', 'low', 'medium', 'high', 'xhigh', 'max', 'ultra')
-WORK_STYLES = ('project', 'errand')
+WORK_STYLES = ('unified', 'project', 'errand')  # Older clients and immutable evaluations.
 
 
 class Conflict(Exception):
@@ -433,8 +433,12 @@ def session_state(common: Path, session_id: str | None) -> dict:
     if task is not None and (not isinstance(task, dict) or type(task.get('version')) is not int or task['version'] < 1
                              or task.get('phase') not in ('in_progress', 'waiting_executor', 'review', 'ready_to_report', 'complete', 'suspended')):
         raise Conflict('Invalid task checkpoint')
-    # Older records are read without rewriting them; off ends the errand preference.
-    return {**state, 'work_style': state.get('work_style', 'project') if state['mode'] != 'off' else 'project'}
+    return {**state, 'work_style': 'unified'}
+
+
+def write_session(path, state):
+    # An in-flight caller pinned to the earlier release can still read this file.
+    atomic_write(path, encoded({**state, 'work_style': 'project'}))
 
 
 def validate_executor(choice: dict) -> dict:
@@ -610,8 +614,6 @@ def set_session(project: str, session_id: str, mode: str, scope: str | None, wor
     path = session_path(common, session_id)
     if mode not in ('plan', 'build', 'off') or (work_style is not None and work_style not in WORK_STYLES):
         raise Conflict('Invalid session mode or work style')
-    if mode == 'off' and work_style not in (None, 'project'):
-        raise Conflict('Off resets the work style to project')
     if mode == 'build' and (not scope or not scope.strip()):
         raise Conflict('Build mode requires a scope')
     if scope is not None and len(scope) > 4000:
@@ -621,15 +623,14 @@ def set_session(project: str, session_id: str, mode: str, scope: str | None, wor
         if load_json(common / 'vibestack' / 'pair.json') is None:
             raise Conflict('Project has no installation pairing')
         previous = session_state(common, session_id)
-        selected_style = 'project' if mode == 'off' else work_style or previous['work_style']
         state = {'session_id': session_id, 'mode': mode, 'scope': scope.strip() if mode != 'off' and scope else None,
-                 'work_style': selected_style, 'grants_authority': False}
+                 'work_style': 'unified', 'grants_authority': False}
         if 'checkpoint' in previous:
             state['checkpoint'] = previous['checkpoint']
             if mode == 'off':
                 state['checkpoint'] = {**previous['checkpoint'], 'phase': 'suspended',
                                        'version': previous['checkpoint']['version'] + 1}
-        atomic_write(path, encoded(state))
+        write_session(path, state)
     return state
 
 

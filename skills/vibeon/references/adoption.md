@@ -8,7 +8,7 @@ At each active turn, before project work (including after compaction/resume), re
 python3 -B .agents/skills/vibeon/scripts/adoption.py inspect --project PROJECT --session ACTUAL_CHAT_ID
 ```
 
-Reconcile the returned actual working copy, installed release, mode/style, current scope, checkpoint, executor identity and outstanding commitments against the latest user instruction. For a worker, the current `registered_assignments` supersedes a stale worker checkpoint; reconcile the actual packet and current authority before acting, and report conflicts. If the task differs, retain older unfinished commitments and identify the newly authorized task. For missing ledgers, reconstruct only obligations confirmed by available current evidence; report uncertainty rather than importing an old transcript. Follow the recovery procedure to checkpoint before execution, not just at closeout.
+Reconcile the returned actual working copy, installed release, mode, current scope, checkpoint, executor identity and outstanding commitments against the latest user instruction. For a worker, the current `registered_assignments` supersedes a stale worker checkpoint; reconcile the actual packet and current authority before acting, and report conflicts. If the task differs, retain older unfinished commitments and identify the newly authorized task. For missing ledgers, reconstruct only obligations confirmed by available current evidence; report uncertainty rather than importing an old transcript. Follow the recovery procedure to checkpoint before execution, not just at closeout.
 
 After that reconciliation, acknowledge using the returned token and a concise evidence reference:
 

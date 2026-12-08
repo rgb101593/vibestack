@@ -18,7 +18,7 @@ class ActivationTests(unittest.TestCase):
     def hook(self,prompt,session='main-1',**extra):
         return a.hook({'hook_event_name':'UserPromptSubmit','cwd':str(self.root),'session_id':session,'prompt':prompt,**extra},str(self.root),str(self.root))
     def test_explicit_only_and_no_state_write(self):
-        for prompt in ['/vibeon','/vibeon errand','$vibeon errand Fix heading','/vibeoff']:
+        for prompt in ['/vibeon','/vibeon errand','/vibeon project Fix heading','$vibeon Fix heading','$vibeon errand Fix heading','/vibeoff']:
             self.assertIn('Main owns first-activation setup',str(self.hook(prompt)))
         for prompt in ['hello','Explain /vibeon','`/vibeon errand`','> /vibeon','/vibeonward']:
             self.assertEqual({},self.hook(prompt))

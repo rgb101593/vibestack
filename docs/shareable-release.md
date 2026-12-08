@@ -6,7 +6,7 @@ A builder gives Main a specific outcome. Main can keep a small task or hand a de
 
 ## What ships today
 
-Codex is the first implemented integration. Its skill supports project and errand modes, explicit activation, task recovery, independent review and evidence recording. The optional publishing adapter needs a compatible release package and a separately configured Dropbox destination. Claude Code and other coding-agent platforms are targets for future integrations. See the [Codex setup guide](setup.md) and [workflow overview](../README.md).
+Codex is the first implemented integration. Its skill supports one explicitly activated workflow for small and large tasks, task recovery, independent review and evidence recording. The optional publishing adapter needs a compatible release package and a separately configured Dropbox destination. Claude Code and other coding-agent platforms are targets for future integrations. See the [Codex setup guide](setup.md) and [workflow overview](../README.md).
 
 ## Preparing a public release
 

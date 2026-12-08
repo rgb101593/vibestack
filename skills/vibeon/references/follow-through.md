@@ -1,6 +1,6 @@
 # Commitments, routing and completion
 
-Use `scripts/workflow.py` for substantive tasks in either style. This is a coordination ledger, not permission to execute a backlog. Main owns its ledger; different Main/executor pairs remain separate. State survives task switches, off and compaction. Do not import old transcripts or infer commitments from unverified historical summaries during installation.
+Use `scripts/workflow.py` for substantive tasks at any task size. This is a coordination ledger, not permission to execute a backlog. Main owns its ledger; different Main/executor pairs remain separate. State survives task switches, off and compaction. Do not import old transcripts or infer commitments from unverified historical summaries during installation.
 
 Read with `read --project ROOT --session MAIN`. Mutations use `update --project ROOT --session MAIN --expected-version N --input FILE`; use the returned version for the next change. Write one compact JSON operation at a time:
 
@@ -24,11 +24,21 @@ Use the same surface label registered for the task when recording a conclusive v
 
 Use `workflow.py pre-report --project ROOT --session MAIN --task ID --claim yes` before an affirmative answer. For completion, record `state: done` with the check already saved or supplied as `outcome_check` on that operation, then run the same command with `--claim done`. Existing routing, documentation, issue and business checks also apply. Older completions remain readable. For a new claim against one, inspect the current output and record evidence first. Remeasure after an input, candidate, requested scope or reader output changes. The helper checks the structure and consistency of Main's observation; Main is responsible for its truth.
 
+## Before reporting a blocker
+
+Check the required prerequisite on the specific client, account, resource and environment named by the current assignment. A CLI login result cannot establish whether a desktop session can perform the step. If access is unavailable, describe the actual access attempt and the remaining uncertainty. Continue independently authorized work.
+
+On `add`, set `blocker_surface` when the prerequisite is already known. For a dependency discovered later, cite what makes it necessary in `requirement`. Record the result and receipt, then run `workflow.py pre-report --project ROOT --session MAIN --task ID --claim blocked`. For a user hold or mandatory approval use `explicit_hold` or `required_approval` with the actual instruction or rule as the surface. Recheck an old blocked record before repeating the claim.
+
+```json
+{"action":"state","task_id":"design-review","state":"blocked","evidence":["Desktop access check for this assignment"],"blocker_check":{"task_id":"design-review","basis":"direct","required_surface":"Project design workspace in the desktop app","checked_surface":"Project design workspace in the desktop app","requirement":"Project instructions assign this review to the desktop workspace","observed":"The requested workspace opened a sign-in prompt","next_action":"Sign in to that workspace"}}
+```
+
 ## Task scratch
 
-In project and errand style, when an enrolled current authorized task needs disposable scratch, allocate one managed task folder using the [task scratch procedure](cleanup.md), and reuse it for that task. This includes small errands. Main allocates the folder; the assigned executor uses the same task through the guarded command runner after native delivery is confirmed. An unenrolled task proceeds normally without managed scratch. Existing commitments and arbitrary folders are never automatically adopted. Keep durable outputs in their proper destinations.
+When an enrolled current authorized task needs disposable scratch, allocate one managed task folder using the [task scratch procedure](cleanup.md), and reuse it for that task. This includes small fixes. Main allocates the folder; the assigned executor uses the same task through the guarded command runner after native delivery is confirmed. An unenrolled task proceeds normally without managed scratch. Existing commitments and arbitrary folders are never automatically adopted. Keep durable outputs in their proper destinations.
 
-After verifying durable outputs, all dependent worker work and publication obligations, record `scratch_confirm` with evidence and all three explicit flags. Completion and confirmation may occur in either order. A later task change or new obligation disarms cleanup and requires a fresh confirmation. Use keep for material that must be retained; release only when retention is no longer needed.
+Before completion or cancellation, keep managed scratch explicitly or record `scratch_confirm` after verifying durable outputs, worker returns and publication obligations. A subsequent change or new obligation disarms cleanup. Release a keep only when retention is no longer needed and confirm again to start the timer.
 
 ```json
 {"action":"scratch_confirm","task_id":"heading-fix","outputs_durable":true,"no_dependent_worker":true,"no_pending_publication":true,"evidence":["Reviewed durable outputs and reconciled worker and publication obligations"]}

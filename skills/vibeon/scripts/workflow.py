@@ -58,6 +58,25 @@ def require_outcome(task, claim):
         check_acceptance(task)
 
 
+def pending_packet(task):
+    return bool(task.get('packet') and task['packet']['state'] != 'reviewed')
+
+
+def record_blocker(task, task_id, check, evidence):
+    if not isinstance(check, dict) or check.get('task_id') != task_id or not evidence:
+        raise v.Conflict('Verify the blocker for this assignment and reference the observation')
+    basis = check.get('basis')
+    if basis not in ('direct', 'explicit_hold', 'required_approval'):
+        raise v.Conflict('Inspect the required surface or cite the actual hold or approval rule')
+    target = text(check.get('required_surface'))
+    if target != text(check.get('checked_surface')) or (basis == 'direct' and task.get('blocker_surface') and target != task['blocker_surface']):
+        raise v.Conflict('The observed blocker must match the required surface')
+    task['blocker_check'] = {'task_id': task_id, 'basis': basis, 'required_surface': target,
+                             'requirement': text(check.get('requirement')), 'observed': text(check.get('observed')),
+                             'next_action': text(check.get('next_action')), 'evidence': evidence,
+                             'at': datetime.now(timezone.utc).isoformat()}
+
+
 def week_period(value):
     if not isinstance(value,dict) or set(value)!={'start','end'}: raise v.Conflict('Week must have start and end dates')
     try:
@@ -121,7 +140,7 @@ def mutate(project,session,expected,operation):
         if not isinstance(operation,dict): raise v.Conflict('Operation must be an object')
         kind=operation.get('action');task_id=v.checked_id(operation.get('task_id'),'task ID')
         tasks=ledger['tasks'];task=tasks.get(task_id)
-        prior_closed_confirmation=bool(task and task['state']=='done' and task.get('scratch_confirmation'))
+        prior_closed_confirmation=bool(task and task['state'] in ('done','cancelled') and task.get('scratch_confirmation'))
         evidence=operation.get('evidence',[])
         if not isinstance(evidence,list) or len(evidence)>12: raise v.Conflict('Invalid evidence')
         for item in evidence:text(item,1000)
@@ -136,6 +155,8 @@ def mutate(project,session,expected,operation):
                             'outcome_surface':text(operation.get('outcome_surface', objective)), 'request_kind':request_kind,
                             'state':'open','evidence':evidence,'routing':None,'packet':None,'documents':{},'history':[],
                             'business_outcome':operation.get('business_outcome',False)}
+            if 'blocker_surface' in operation:
+                tasks[task_id]['blocker_surface'] = text(operation['blocker_surface'])
         elif task is None: raise v.Conflict('Unknown commitment')
         elif kind == 'define_outcome':
             if 'outcome_surface' in task or task.get('outcome_check') or task['state'] not in ('open', 'blocked'):
@@ -150,6 +171,14 @@ def mutate(project,session,expected,operation):
         elif kind=='state':
             state=operation.get('state')
             if state not in TASK_STATES or not evidence: raise v.Conflict('State needs valid status and evidence')
+            if state == 'blocked':
+                record_blocker(task, task_id, operation.get('blocker_check'), evidence)
+            else:
+                task.pop('blocker_check', None)
+            if state in ('done','cancelled'):
+                import scratch
+                if scratch.retention(common, session, task_id) not in ('absent','kept') and not task.get('scratch_confirmation'):
+                    raise v.Conflict('Choose scratch.py keep, or record scratch_confirm before closing the task')
             if state=='done' and (not task['routing'] or not task['documents']): raise v.Conflict('Record routing and documentation impact before completion')
             if state == 'done' and task['routing']['route'] == 'executor' and not task.get('packet'):
                 raise v.Conflict('Executor route has no reviewed assignment. Dispatch it or record the actual change of owner first.')
@@ -169,8 +198,8 @@ def mutate(project,session,expected,operation):
                 task.pop('outcome_check', None)
             task.update(state=state,evidence=evidence)
         elif kind=='scratch_confirm':
-            if task['state'] not in ('open','blocked','done') or not evidence:
-                raise v.Conflict('Scratch confirmation requires an active or completed task and evidence')
+            if not evidence:
+                raise v.Conflict('Scratch confirmation requires evidence')
             if any(operation.get(key) is not True for key in ('outputs_durable','no_dependent_worker','no_pending_publication')):
                 raise v.Conflict('Confirm durable outputs, no dependent worker and no pending publication')
             if task.get('packet') and task['packet']['state']!='reviewed':
@@ -225,6 +254,18 @@ def mutate(project,session,expected,operation):
             if state in ('sent','running') and not evidence: raise v.Conflict('Record native delivery evidence before marking the packet sent or running')
             if packet['state']!='returned': packet['state']=state
             if state in ('sent','running'): packet['delivery_evidence']=evidence
+        elif kind == 'settle_cancelled_packet':
+            packet = task.get('packet')
+            if task['state'] != 'cancelled' or not pending_packet(task) or not evidence:
+                raise v.Conflict('A cancelled assignment needs a verified worker stop or non-delivery receipt')
+            if any(operation.get(k) != packet[k] for k in ('packet_id', 'thread_id', 'worktree')):
+                raise v.Conflict('Cancellation receipt belongs to a different assignment')
+            disposition = operation.get('disposition')
+            if disposition not in ('stopped','never_sent') or (disposition == 'never_sent' and packet.get('delivery_evidence')):
+                raise v.Conflict('Reconcile actual delivery and worker status')
+            task['cancelled_packet'] = {**packet, 'disposition': disposition, 'evidence': evidence,
+                                        'review': text(operation.get('review'))}
+            task['packet'] = None
         elif kind=='acceptance':
             mode=operation.get('mode')
             if mode not in ('scheduled','non_scheduled'): raise v.Conflict('Choose scheduled or non_scheduled acceptance')
@@ -291,14 +332,16 @@ def mutate(project,session,expected,operation):
                 scratch.assert_idle(common, session, task_id)
                 if not prior_closed_confirmation:
                     scratch.disarm(common, session, task_id)
-            elif not (kind == 'state' and operation.get('state') == 'done'):
+            elif not (kind == 'state' and operation.get('state') in ('done','cancelled')):
                 scratch.disarm(common, session, task_id)
                 task.pop('scratch_confirmation', None)
+            if kind not in ('state', 'scratch_confirm'):
+                task.pop('blocker_check', None)
             task['history'].append({'action':kind,'at':datetime.now(timezone.utc).isoformat(),'evidence':evidence})
         ledger['version']+=1
         if len(v.encoded(ledger))>256000:raise v.Conflict('Ledger too large; archive explicitly')
         v.atomic_write(path,v.encoded(ledger))
-        if task is not None and task['state']=='done' and task.get('scratch_confirmation'):
+        if task is not None and task['state'] in ('done','cancelled') and task.get('scratch_confirmation'):
             try:
                 scratch.arm(common, session, task_id)
             except (OSError, ValueError, scratch.UnsafeStoreError) as exc:
@@ -323,6 +366,7 @@ def verify_return(project,session,task_id,expected,result):
         observed=candidate(packet['worktree'])
         if result.get('candidate')!=observed:raise v.Conflict('Return does not match current candidate')
         task.pop('outcome_check', None)
+        task.pop('blocker_check', None)
         packet.update(state='returned',candidate=observed)
         ledger['version']+=1;v.atomic_write(path,v.encoded(ledger))
         return {'result':'identity_verified','independent_review_required':True,'version':ledger['version']}
@@ -334,7 +378,8 @@ def summary(project,session):
 
 def pending_summary(ledger):
     pending=[{'task_id':key,'objective':row['objective'],'state':row['state'],
-              'packet':row['packet'],'documentation':row['documents']} for key,row in ledger['tasks'].items() if row['state'] not in ('done','cancelled')]
+              'packet':row['packet'],'documentation':row['documents']} for key,row in ledger['tasks'].items()
+             if row['state'] not in ('done','cancelled') or pending_packet(row)]
     return {'version':ledger['version'],'pending_count':len(pending),'pending':pending[:8],
             'note':'Outstanding commitments are not new authority. Read the ledger for any remaining entries.'}
 
@@ -400,21 +445,29 @@ def pre_report(project,session,task_id,claim=None):
     issue=task.get('issue'); observed=issue_observation(issue['url']) if issue else None
     mismatch=bool(issue and observed and observed['state']!='unknown' and
                   (issue['state']=='open') != (observed['state']=='open'))
-    outstanding=[{'task_id':key,'objective':row['objective'],'state':row['state'],
+    outstanding=[{'task_id':key,'objective':row['objective'],'state':row['state'],'packet':row['packet'],
                   'documentation':{k:d for k,d in row['documents'].items() if d['state'] not in ('published','not_needed')}}
-                 for key,row in ledger['tasks'].items() if row['state'] not in ('done','cancelled') or
+                 for key,row in ledger['tasks'].items() if row['state'] not in ('done','cancelled') or pending_packet(row) or
                  any(d['state'] not in ('published','not_needed') for d in row['documents'].values())]
     related=[{'task_id':key,'objective':row['objective'],'state':row['state']} for key,row in ledger['tasks'].items()
              if key!=task_id and issue and row.get('issue',{}).get('url')==issue['url']]
-    if claim:
+    if claim == 'blocked':
+        if task['state'] != 'blocked' or (task.get('blocker_check') or {}).get('task_id') != task_id:
+            raise v.Conflict('Verify the current blocker on this task before asking the user to intervene')
+    elif claim:
         require_outcome(task, claim)
+        if claim == 'done':
+            import scratch
+            common = v.identify(project)[1]
+            if scratch.retention(common, session, task_id) == 'undecided':
+                raise v.Conflict('Managed scratch still needs keep or a confirmed seven-day deadline')
         if claim == 'done' and (task['state'] != 'done' or
                 any(d['state'] not in ('published', 'not_needed') for d in task['documents'].values()) or
                 (issue and (issue['state'] != 'resolved' or observed['state'] != 'closed'))):
             raise v.Conflict('Close and reconcile this commitment before reporting done')
     return {'version':ledger['version'],'task_id':task_id,'recorded_issue':issue,'observed_issue':observed,'issue_mismatch':mismatch,
             'requested_outcome':task['objective'], 'requested_surface':task.get('outcome_surface', task['objective']),
-            'outcome_check':task.get('outcome_check'),
+            'outcome_check':task.get('outcome_check'), 'blocker_check':task.get('blocker_check'),
             'outstanding':outstanding,'same_issue_commitments':related,
             'note':'Reconcile actual issue status, documentation and any overlapping commitments before reporting. Unknown is not closed. This read does not change the ledger.'}
 
@@ -422,7 +475,7 @@ def pre_report(project,session,task_id,claim=None):
 def main():
     p=argparse.ArgumentParser(description=__doc__);p.add_argument('action',choices=('read','summary','update','verify-return','candidate','guard-widen','pre-report'))
     p.add_argument('--project',required=True);p.add_argument('--session');p.add_argument('--input');p.add_argument('--expected-version',type=int);p.add_argument('--task')
-    p.add_argument('--claim', choices=('yes', 'done'), help='Gate an affirmative answer or final completion')
+    p.add_argument('--claim', choices=('yes', 'done', 'blocked'), help='Verify the claim for this task')
     a=p.parse_args()
     try:
         if a.action=='candidate':out=candidate(a.project)

@@ -16,7 +16,7 @@ def inspect(project, session):
     main = info['pair']['main_thread']
     ledger = w.read(project, main)
     state = info['session']
-    assignments = [{'task_id': key, 'objective': row['objective'], 'packet': row['packet']}
+    assignments = [{'task_id': key, 'task_state': row['state'], 'objective': row['objective'], 'packet': row['packet']}
                    for key, row in ledger['tasks'].items()
                    if row.get('packet') and row['packet']['thread_id'] == session
                    and row['packet']['state'] in ('pending', 'sent', 'uncertain', 'running', 'returned')] if info['role'] == 'executor' else []

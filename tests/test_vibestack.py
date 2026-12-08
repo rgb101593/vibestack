@@ -164,7 +164,7 @@ class VibestackTests(unittest.TestCase):
         self.assertEqual(result['documentation'], {'state': 'found', 'path': str(mapping.resolve())})
         self.assertEqual(snapshot, {str(p): (p.stat().st_size, p.stat().st_mtime_ns) for p in self.common.rglob('*') if p.is_file()})
 
-    def test_legacy_session_reads_as_project_without_rewriting(self):
+    def test_legacy_session_reads_as_unified_without_rewriting(self):
         self.install()
         folder = self.common / 'vibestack/sessions'
         folder.mkdir()
@@ -172,11 +172,11 @@ class VibestackTests(unittest.TestCase):
         original = b'{"session_id":"main-1","mode":"plan","scope":"Existing work","grants_authority":false}\n'
         path.write_bytes(original)
         result = self.call('status', '--session', 'main-1')['session']
-        self.assertEqual(result['work_style'], 'project')
+        self.assertEqual(result['work_style'], 'unified')
         self.assertEqual(result['scope'], 'Existing work')
         self.assertEqual(path.read_bytes(), original)
 
-    def test_errand_style_survives_completion_and_linked_resume(self):
+    def test_legacy_errand_alias_uses_one_workflow_across_linked_resume(self):
         self.install()
         second = self.second()
         self.install(project=second)
@@ -184,14 +184,14 @@ class VibestackTests(unittest.TestCase):
         choice = (self.common / 'vibestack/executor.json').read_bytes()
         self.call('session', '--session', 'main-1', '--mode', 'plan', '--work-style', 'errand')
         self.call('session', '--session', 'main-1', '--mode', 'build', '--scope', 'One fix', project=second)
-        self.assertEqual(self.call('status', '--session', 'main-1')['session']['work_style'], 'errand')
+        self.assertEqual(self.call('status', '--session', 'main-1')['session']['work_style'], 'unified')
         self.call('session', '--session', 'main-1', '--mode', 'plan')
         resumed = self.call('status', '--session', 'main-1', project=second)['session']
-        self.assertEqual(resumed['work_style'], 'errand')
+        self.assertEqual(resumed['work_style'], 'unified')
         self.assertIsNone(resumed['scope'])
         self.assertEqual(resumed['mode'], 'plan')
         self.assertFalse(resumed['grants_authority'])
-        self.assertEqual(self.call('status', '--session', 'other')['session']['work_style'], 'project')
+        self.assertEqual(self.call('status', '--session', 'other')['session']['work_style'], 'unified')
         self.assertEqual((self.common / 'vibestack/executor.json').read_bytes(), choice)
         self.assertEqual((self.repo / 'tracked.txt').read_text(), 'baseline\n')
 
@@ -200,16 +200,15 @@ class VibestackTests(unittest.TestCase):
         args = ('session', '--session', 'main-1')
         self.call(*args, '--mode', 'plan', '--work-style', 'errand')
         self.call(*args, '--mode', 'plan', '--work-style', 'project')
-        self.assertEqual(self.call('status', '--session', 'main-1')['session']['work_style'], 'project')
+        self.assertEqual(self.call('status', '--session', 'main-1')['session']['work_style'], 'unified')
         self.call(*args, '--mode', 'build', '--work-style', 'errand', '--scope', 'One fix')
         before = (self.common / 'vibestack/sessions/main-1.json').read_bytes()
         self.call(*args, '--mode', 'build', '--work-style', 'errand', okay=False)
-        self.call(*args, '--mode', 'off', '--work-style', 'errand', okay=False)
         self.assertEqual((self.common / 'vibestack/sessions/main-1.json').read_bytes(), before)
-        self.call(*args, '--mode', 'off')
+        self.call(*args, '--mode', 'off', '--work-style', 'errand')
         self.call(*args, '--mode', 'plan')
         state = self.call('status', '--session', 'main-1')['session']
-        self.assertEqual(state['work_style'], 'project')
+        self.assertEqual(state['work_style'], 'unified')
         self.assertIsNone(state['scope'])
 
     def test_executor_requires_choice_without_a_silent_default(self):

@@ -123,10 +123,28 @@ class OutcomeResumeTests(unittest.TestCase):
         action('review_return')
         self.op('review', evidence=['Reviewed sample'])
         action('verify_requested_outcome')
-        self.op('state', state='blocked', evidence=['User asked for a hold'])
+        self.op('state', state='blocked', evidence=['User asked for a hold'], blocker_check={
+            'task_id': 'chart', 'basis': 'explicit_hold', 'required_surface': 'User turn',
+            'checked_surface': 'User turn', 'requirement': 'Latest instruction', 'observed': 'Pause now',
+            'next_action': 'Wait for the user to resume'})
         action('blocked')
         v.set_session(self.root, 'main-1', 'build', 'Different scope')
         action('reconcile_current')
         v.set_session(self.root, 'main-1', 'off', None)
         self.assertEqual({'action':'none'}, recovery.resume_next(self.root, 'main-1'))
         self.assertEqual({}, activation.hook(payload, self.root, self.root))
+
+    def test_blocker_claim_requires_this_task_and_required_surface(self):
+        self.op('add', objective='Use the specialist', authority='User turn', blocker_surface='Desktop workspace')
+        check = dict(task_id='chart', basis='direct', required_surface='Desktop workspace',
+                     checked_surface='Desktop workspace', requirement='Assigned specialist in desktop',
+                     observed='Workspace requires sign-in', next_action='Sign in to this workspace')
+        for changed in [dict(task_id='another'), dict(checked_surface='CLI'), dict(basis='supporting'),
+                        dict(required_surface='CLI', checked_surface='CLI')]:
+            with self.assertRaises(v.Conflict):
+                self.op('state', state='blocked', evidence=['Scoped receipt'], blocker_check={**check, **changed})
+        self.assertNotEqual(0, self.claim('blocked').returncode)
+        self.op('state', state='blocked', evidence=['Desktop sign-in receipt'], blocker_check=check)
+        self.assertEqual(0, self.claim('blocked').returncode)
+        self.op('state', state='open', evidence=['Access restored'])
+        self.assertNotEqual(0, self.claim('blocked').returncode)

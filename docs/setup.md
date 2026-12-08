@@ -16,9 +16,9 @@ python3 -B skills/vibeon/scripts/recovery.py install --project /path/to/test-pro
 
 Review the hooks in the host and enable the ones you trust. Reload the host if it has cached its skill list. The native skill invocation is `$vibeon`. The project prompt router also recognizes `/vibeon` as literal chat text.
 
-For a first test, use a disposable project whose help page contains a broken local link with a known destination. In its registered Main chat, send `$vibeon errand Fix the broken link on the help page and check that it opens.` Expect one corrected link, an actual destination check and a return to planning.
+For a first test, use a disposable project whose help page contains a broken local link with a known destination. In its registered Main chat, send `$vibeon Fix the broken link on the help page and check that it opens.` Expect one corrected link, an actual destination check and a return to planning.
 
-In Main, enter `/vibeon` to plan a task. On first use, Main asks about missing documentation and executor choices. Choose an existing project or shared documentation location and, when using an executor, a model supported by the host. Use `/vibeon build` with an agreed scope or `/vibeon errand` followed by a small change. Enter `/vibeoff` to stop. If a hook or executor is unavailable, Main should say which step still needs attention.
+In Main, enter `/vibeon` to plan a task. On first use, Main asks about missing documentation and executor choices. Choose an existing project or shared documentation location and, when using an executor, a model supported by the host. Use `/vibeon` followed by a clear instruction to execute it. The legacy `errand` and `project` aliases follow the same rules. Enter `/vibeoff` to stop. If a hook or executor is unavailable, Main should say which step still needs attention.
 
 To remove the installation, remove any hooks you installed in reverse order, then remove the skill. It preserves the project's local task records. An existing pilot can keep using its installed version during migration. Setting up a second background cleanup or publication service is separate from installing the skill.
 

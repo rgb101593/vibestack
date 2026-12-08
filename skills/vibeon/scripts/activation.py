@@ -68,8 +68,8 @@ def hook(payload, project, from_cwd):
                  'Use project root ' + str(Path(project).resolve()) + ' and your actual session ID ' + session + '. '
                  'Main owns first-activation setup. Ask together for missing documentation location (centralized or project-local, then actual destination) and executor model/reasoning. '
                  'Reuse saved choices; never select defaults or create a worker during bare activation. '
-                 'A bare /vibeon errand records plan mode with errand style and waits for a task. '
-                 'A scoped task follows the skill authority rules. /vibeoff stops new workflow work without cancelling running tools. '
+                 'Use one workflow for /vibeon and its errand and project aliases. Bare activation or a question plans. '
+                 'A clear instruction to execute permits only its stated scope. Retain unfinished work. /vibeoff stops new workflow work. '
                  'Documentation and executor status: ' + json.dumps({'documentation': info['documentation'], 'executor': info['executor']}))
     return {'hookSpecificOutput': {'hookEventName': 'UserPromptSubmit', 'additionalContext': value}}
 

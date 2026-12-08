@@ -4,7 +4,7 @@ A lane is a registered Main and its dedicated executor within one code repositor
 
 Always call `vibestack.py status --project CODE_ROOT --session ACTUAL_CHAT_ID`. The response supplies `lane`, `role`, `pair`, model choice and that chat's state. `lane_required` means the caller is not a registered member or omitted its identity. Use an existing Main or ask for a deliberate registration change; do not choose another pair, create a replacement or adopt a worker based on its title. A known executor stays assigned even when it is idle or unavailable.
 
-Activation, work style, checkpoints and model selection are separate for each pair. Setting a model requires `executor --project CODE_ROOT --session MAIN_ID --model MODEL --thinking EFFORT`. A worker cannot change Main's model preference or activate its lane. Unknown first-use preferences are asked, not inferred from chat names. Model changes affect future assignments in that lane only.
+Activation, checkpoints and model selection are separate for each pair. Setting a model requires `executor --project CODE_ROOT --session MAIN_ID --model MODEL --thinking EFFORT`. A worker cannot change Main's model preference or activate its lane. Unknown first-use preferences are asked, not inferred from chat names. Model changes affect future assignments in that lane only.
 
 ## Shared write ownership
 

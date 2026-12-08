@@ -61,9 +61,11 @@ class ScratchLifecycleTests(unittest.TestCase):
         path = Path(scratch.access(self.root, 'main-1', 'task1', 'allocate')['path'])
         (path / 'temp.txt').write_text('temporary')
         self.complete_fields()
-        self.finish()
+        with self.assertRaisesRegex(v.Conflict, 'Choose'):
+            self.finish()
         self.assertIsNone(self.state()['closed_at'])
         self.confirm()
+        self.finish()
         self.assertIsNotNone(self.state()['closed_at'])
         self.update('state', state='open', evidence=['New authorized work'])
         self.assertIsNone(self.state()['closed_at'])
@@ -78,6 +80,44 @@ class ScratchLifecycleTests(unittest.TestCase):
         self.update('document', document_id='new-doc', state='needed', evidence=['New documentation impact'], next_action='Draft')
         self.assertIsNone(self.state()['closed_at'])
         with self.assertRaises(v.Conflict): self.confirm()
+
+    def test_cancel_requires_retention_and_preserves_holds(self):
+        scratch.access(self.root, 'main-1', 'task1', 'allocate')
+        with self.assertRaisesRegex(v.Conflict, 'Choose'):
+            self.update('state', state='cancelled', evidence=['User cancelled'])
+        scratch.access(self.root, 'main-1', 'task1', 'keep')
+        self.update('state', state='cancelled', evidence=['User cancelled; retain work product'])
+        self.assertTrue(self.state()['kept'])
+        scratch.access(self.root, 'main-1', 'task1', 'release')
+        self.confirm()
+        self.assertIsNotNone(self.state()['closed_at'])
+        deadline = self.state()['closed_at']
+        self.confirm()
+        self.assertEqual(deadline, self.state()['closed_at'])
+        self.update('state', state='open', evidence=['User resumed'])
+        self.assertIsNone(self.state()['closed_at'])
+
+    def test_cancelled_worker_stays_visible_until_verified_stop(self):
+        import recovery
+        scratch.access(self.root, 'main-1', 'task1', 'allocate')
+        self.update('route', route='executor', reason='Verify the fixture')
+        v.set_executor(self.root, 'test-model', 'high')
+        self.update('assign', packet_id='job', worktree=self.root)
+        self.update('packet_state', packet_id='job', state='running', evidence=['Native dispatch'])
+        scratch.access(self.root, 'main-1', 'task1', 'keep')
+        self.update('state', state='cancelled', evidence=['User stopped job'])
+        self.assertEqual(w.summary(self.root, 'main-1')['pending_count'], 1)
+        self.assertIn('"task_state": "cancelled"', recovery.context(self.root, 'worker-1'))
+        self.assertTrue(w.pre_report(self.root, 'main-1', 'task1')['outstanding'])
+        with self.assertRaises(v.Conflict): self.confirm()
+        receipt = dict(packet_id='job', thread_id='worker-1', worktree=str(Path(self.root).resolve()),
+                       review='Main verified stopped worker and saved partial outputs', evidence=['Native stop receipt'])
+        with self.assertRaises(v.Conflict):
+            self.update('settle_cancelled_packet', disposition='never_sent', **receipt)
+        self.update('settle_cancelled_packet', disposition='stopped', **receipt)
+        self.assertFalse(w.pre_report(self.root, 'main-1', 'task1')['outstanding'])
+        self.assertEqual(recovery.context(self.root, 'worker-1'), '')
+        self.assertTrue(self.state()['kept'])
 
     def test_legacy_is_not_allocated_by_updates(self):
         self.complete_fields()
