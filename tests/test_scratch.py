@@ -110,7 +110,7 @@ class ScratchLifecycleTests(unittest.TestCase):
         self.assertIn('"task_state": "cancelled"', recovery.context(self.root, 'worker-1'))
         self.assertTrue(w.pre_report(self.root, 'main-1', 'task1')['outstanding'])
         with self.assertRaises(v.Conflict): self.confirm()
-        receipt = dict(packet_id='job', thread_id='worker-1', worktree=self.root,
+        receipt = dict(packet_id='job', thread_id='worker-1', worktree=str(Path(self.root).resolve()),
                        review='Main verified stopped worker and saved partial outputs', evidence=['Native stop receipt'])
         with self.assertRaises(v.Conflict):
             self.update('settle_cancelled_packet', disposition='never_sent', **receipt)
