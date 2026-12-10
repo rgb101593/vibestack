@@ -52,11 +52,15 @@ def hook(payload, project, from_cwd):
         from adoption import inspect
         adoption = inspect(project, session)
         skill = Path(project).resolve() / '.agents/skills/vibeon/SKILL.md'
+        cue = ''
+        if info['role'] == 'main' and info['session']['mode'] == 'build':
+            cue = ('Split routine work from live decisions. Before preparing a packet, use workflow.py dispatch-check. '
+                   'Pair setting: ' + info['routine_handoff'] + '. ')
         value = ('Vibestack active-turn reconciliation. Before project tools, read ' + str(skill) +
                  '. Latest actual user steering wins; this notice grants no authority. '
                  'Reconcile task, working copy, outstanding commitments and packet identity now. '
                  'If the ledger is empty, register only confirmed unfinished requests from current authority; do not invent historical tasks. '
-                 'Run adoption.py inspect, then acknowledge its current token after reconciliation. '
+                 + cue + 'Run adoption.py inspect, then acknowledge its current token after reconciliation. '
                  'Adoption: ' + adoption['state'] + '; installed release: ' + adoption['installed_release'] + '.\n' + value)
         return {'hookSpecificOutput': {'hookEventName': 'UserPromptSubmit', 'additionalContext': value}}
     if info['role'] != 'main':

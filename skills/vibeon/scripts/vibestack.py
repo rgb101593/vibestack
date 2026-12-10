@@ -560,13 +560,25 @@ def dispatch_preference(common, pair):
     return {'policy': 'ask'}
 
 
-def set_dispatch_preference(project, session, policy, source):
+def routine_handoff(pair, preference):
+    if not pair or not pair.get('executor_thread'):
+        return 'needs_pair'
+    if preference['policy'] == 'standing':
+        return 'use_standing'
+    return 'ask_for_task' if preference.get('source') else 'offer_three_choices'
+
+
+def set_dispatch_preference(project, session, policy, source, *, expected_pair=None, expected_executor=None):
     root, common, _ = identify(project)
     with locked(common):
         validate_parent_paths(root, common)
         pair = pair_for(common, session)
         if not pair or session != pair['main_thread'] or not pair.get('executor_thread'):
             raise Conflict('Select the registered Main and its existing executor')
+        if expected_pair is not None and expected_pair != pair:
+            raise Conflict('Registered pair changed; reconcile before saving permission')
+        if expected_executor is not None and executor_settings(common, session) != expected_executor:
+            raise Conflict('Executor settings changed; reconcile before saving permission')
         if policy not in ('standing', 'ask') or not isinstance(source, str) or not 0 < len(source.strip()) <= 500:
             raise Conflict('Provide the dispatch preference and a reference to the user instruction')
         path = lane_state_path(common, session, 'dispatch-policy.json')
@@ -595,13 +607,15 @@ def status(project: str, session_id: str | None) -> dict:
     registry = read_lanes(common)
     lane, _ = selected_lane(common, session_id)
     pair = pair_for(common, session_id)
+    preference = dispatch_preference(common, pair)
     return {'worktree': str(root), 'common_dir': str(common), 'head': head,
             'pair': pair, 'release': receipt.get('digest') if isinstance(receipt, dict) else None,
             'pairing_state': ('lane_required' if registry else 'not_enrolled') if pair is None else ('ready' if pair.get('executor_thread') else 'executor_required'),
             'lane': lane, 'role': ('main' if session_id == pair['main_thread'] else 'executor' if session_id == pair['executor_thread'] else None) if pair else None,
             'lanes': list(registry['lanes']) if registry else [],
             'installed': integrity == 'valid', 'integrity': integrity,
-            'executor': executor_settings(common, session_id), 'dispatch_preference': dispatch_preference(common, pair),
+            'executor': executor_settings(common, session_id), 'dispatch_preference': preference,
+            'routine_handoff': routine_handoff(pair, preference),
             'documentation': docs_ref(root, common), 'session': session,
             'grants_authority': False}
 

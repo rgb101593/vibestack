@@ -33,7 +33,8 @@ class OutcomeResumeTests(unittest.TestCase):
     def start(self, kind='deliver'):
         self.op('add', objective='Verify all eight data points', outcome_surface=SURFACE,
                 authority='User turn 1', request_kind=kind)
-        self.op('route', route='main_decision', reason='Decide whether the requested chart can be used')
+        self.op('route', route='main_decision', reason='Decide whether the requested chart can be used',
+                why_no_batch='All counts already verified; only the release judgment remains')
         self.op('document', document_id='docs', state='not_needed', next_action='None', evidence=['Inspection only'])
 
     def observe(self, **fields):

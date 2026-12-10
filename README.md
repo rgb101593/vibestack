@@ -43,7 +43,7 @@ For a substantive bug in a GitHub project, Main uses the project’s GitHub tool
 | Verification | Inspects the actual change, test output and user-visible result. | Returns the work, the checks it ran and any limitations. |
 | Completion | Reports what shipped, what was documented and what’s still open. | Hands back the result and identifies unfinished work. |
 
-Main sends repeatable batches, tests and docs drafting to your selected executor. When a specialist is designated, that specialist owns their part. Main keeps one-step fixes and independently reviews delegated work. You can approve scoped handoffs to that same executor ahead of time.
+Main sends repeatable batches, tests and docs drafting to your selected executor. When a specialist is designated, that specialist owns their part. Main keeps one-step fixes and independently reviews delegated work. At the first handoff you can allow routine work for that project and pair, approve just the current task, or ask Main to check each time. With standing permission, Main can send isolated tests or a factual draft straight to the executor while keeping the live change and final review.
 
 In the Codex pilot, you choose the executor’s model and reasoning level. Main reuses the registered chat across tasks. If a project needs one, Main can create it through the host on an authorized build after you request it and choose the model. The setup helper records the attempt and checks the returned identity. If a project has multiple pairs, each keeps its own task state and coordinates writes to overlapping files. [Delegation](skills/vibeon/references/delegation.md) · [Multiple pairs](skills/vibeon/references/multiple-pairs.md)
 

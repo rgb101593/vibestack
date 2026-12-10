@@ -120,6 +120,36 @@ def read(project,session):
     return value
 
 
+def dispatch_for_task(common, pair, task):
+    preference = v.dispatch_preference(common, pair)
+    grant = task.get('dispatch_once', {})
+    if pair and grant.get('pair') == pair and grant.get('preference') == preference:
+        return 'use_task_permission'
+    return v.routine_handoff(pair, preference)
+
+
+def dispatch_check(project, session, task_id):
+    """Decide the coordination step for an eligible batch before preparing its packet."""
+    _, common, _ = v.identify(project)
+    with v.locked(common):
+        _, _, _, info = location(project, session)
+        tasks = read(project, session)['tasks']
+        if task_id not in tasks:
+            raise v.Conflict('Unknown commitment')
+        task = tasks[task_id]
+        if info['session']['mode'] != 'build' or task['state'] != 'open':
+            return {'next': 'resolve_scope_or_state'}
+        if not info['pair'].get('executor_thread') or info['executor']['state'] != 'selected':
+            return {'next': 'resolve_executor_setup'}
+        for owner, other in tasks.items():
+            if pending_packet(other):
+                return {'next': 'reconcile_packet', 'task_id': owner, 'packet_id': other['packet']['packet_id']}
+        route = (task.get('routing') or {}).get('route')
+        if route in ('specialist', 'user_directed', 'main_decision', 'main_tiny'):
+            return {'next': 'respect_current_owner', 'route': route}
+        return {'next': dispatch_for_task(common, info['pair'], task)}
+
+
 def candidate(project):
     root,_,head=v.identify(project)
     h=hashlib.sha256()
@@ -182,6 +212,8 @@ def mutate(project,session,expected,operation):
             if state=='done' and (not task['routing'] or not task['documents']): raise v.Conflict('Record routing and documentation impact before completion')
             if state == 'done' and task['routing']['route'] == 'executor' and not task.get('packet'):
                 raise v.Conflict('Executor route has no reviewed assignment. Dispatch it or record the actual change of owner first.')
+            if state == 'done' and 'executor_batch' in task['routing'] and task['routing'].get('packet_id') != task['packet']['packet_id']:
+                raise v.Conflict('The current split needs its own reviewed assignment')
             if state=='done' and task.get('packet') and task['packet']['state']!='reviewed': raise v.Conflict('Reconcile and review outstanding packet first')
             if state == 'done' and task['routing']['route'] == 'specialist':
                 task['owner_receipt'] = text(operation.get('owner_receipt'), 1000)
@@ -220,6 +252,11 @@ def mutate(project,session,expected,operation):
                 raise v.Conflict('Do not replace a linked issue silently')
             task['issue'] = {'url': url, 'state': state, 'evidence': evidence,
                              'resolution': text(operation.get('resolution')) if state == 'resolved' else None}
+        elif kind == 'dispatch_once':
+            pair = v.pair_for(common, session)
+            if task['state'] != 'open' or not pair or pair['main_thread'] != session or not pair.get('executor_thread') or not evidence:
+                raise v.Conflict('Task permission needs an open task, its registered pair and the user instruction')
+            task['dispatch_once'] = {'pair': pair, 'preference': v.dispatch_preference(common, pair), 'source': evidence}
         elif kind=='route':
             route=operation.get('route');reason=text(operation.get('reason'))
             if route not in ('executor','main_tiny','main_decision','main_unavailable','specialist','user_directed'): raise v.Conflict('Invalid execution route')
@@ -229,7 +266,25 @@ def mutate(project,session,expected,operation):
                 raise v.Conflict('Identify the designated owner and the instruction establishing ownership in evidence')
             if route != 'executor' and task.get('packet') and task['packet']['state'] != 'reviewed':
                 raise v.Conflict('Reconcile the existing executor assignment before changing owners')
+            if pending_packet(task) and ('executor_batch' in (task.get('routing') or {}) or 'executor_batch' in operation):
+                raise v.Conflict('Reconcile the existing executor assignment before recording a new split')
             task['routing']={'route':route,'reason':reason,'at':datetime.now(timezone.utc).isoformat()}
+            split = operation.get('executor_batch')
+            if split is not None or 'main_keeps' in operation:
+                if route != 'executor':
+                    raise v.Conflict('Route a separable batch to the executor, or record the actual exception')
+                task['routing'].update(executor_batch=text(split), main_keeps=text(operation.get('main_keeps')))
+            if route == 'main_decision':
+                if not operation.get('why_no_batch'):
+                    raise v.Conflict('Identify why there is no independent implementation, testing, comparison or drafting batch')
+                task['routing']['why_no_batch'] = text(operation['why_no_batch'])
+            if route == 'main_unavailable':
+                barrier = operation.get('barrier')
+                if barrier not in ('busy', 'access', 'setup', 'authority') or not evidence:
+                    raise v.Conflict('Identify the current availability barrier and its evidence')
+                if barrier == 'authority' and dispatch_for_task(common, v.pair_for(common, session), task) in ('use_standing', 'use_task_permission'):
+                    raise v.Conflict('Routine handoff already authorized; record a newer restriction as user_directed')
+                task['routing']['barrier'] = barrier
             if route == 'main_tiny':
                 task['routing']['targets'] = 1
             if evidence:
@@ -247,6 +302,8 @@ def mutate(project,session,expected,operation):
             task['packet']={'packet_id':v.checked_id(operation.get('packet_id'),'packet ID'),'thread_id':info['pair']['executor_thread'],
                             'worktree':str(target_root),'base_revision':v.git(target_root,'rev-parse','HEAD'),
                             'state':'pending','candidate':None}
+            if 'executor_batch' in task['routing']:
+                task['routing']['packet_id'] = task['packet']['packet_id']
         elif kind=='packet_state':
             packet=task['packet'];state=operation.get('state')
             if not packet or packet['packet_id']!=operation.get('packet_id'): raise v.Conflict('Wrong packet')
@@ -337,7 +394,10 @@ def mutate(project,session,expected,operation):
                 task.pop('scratch_confirmation', None)
             if kind not in ('state', 'scratch_confirm'):
                 task.pop('blocker_check', None)
-            task['history'].append({'action':kind,'at':datetime.now(timezone.utc).isoformat(),'evidence':evidence})
+            event = {'action':kind,'at':datetime.now(timezone.utc).isoformat(),'evidence':evidence}
+            if kind == 'route':
+                event.update({k: value for k, value in task['routing'].items() if k not in ('at', 'evidence')})
+            task['history'].append(event)
         ledger['version']+=1
         if len(v.encoded(ledger))>256000:raise v.Conflict('Ledger too large; archive explicitly')
         v.atomic_write(path,v.encoded(ledger))
@@ -473,7 +533,7 @@ def pre_report(project,session,task_id,claim=None):
 
 
 def main():
-    p=argparse.ArgumentParser(description=__doc__);p.add_argument('action',choices=('read','summary','update','verify-return','candidate','guard-widen','pre-report'))
+    p=argparse.ArgumentParser(description=__doc__);p.add_argument('action',choices=('read','summary','update','verify-return','candidate','guard-widen','pre-report','dispatch-check'))
     p.add_argument('--project',required=True);p.add_argument('--session');p.add_argument('--input');p.add_argument('--expected-version',type=int);p.add_argument('--task')
     p.add_argument('--claim', choices=('yes', 'done', 'blocked'), help='Verify the claim for this task')
     a=p.parse_args()
@@ -482,6 +542,7 @@ def main():
         elif a.action=='read':out=read(a.project,a.session)
         elif a.action=='summary':out=summary(a.project,a.session)
         elif a.action=='guard-widen':out=guard_widen(a.project,a.session,a.task)
+        elif a.action=='dispatch-check':out=dispatch_check(a.project,a.session,a.task)
         elif a.action=='pre-report':out=pre_report(a.project,a.session,a.task,a.claim)
         elif a.action=='verify-return':out=verify_return(a.project,a.session,a.task,a.expected_version,v.load_json(Path(a.input)))
         else:out=mutate(a.project,a.session,a.expected_version,v.load_json(Path(a.input)))
