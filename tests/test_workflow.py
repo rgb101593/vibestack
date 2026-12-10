@@ -20,6 +20,85 @@ class WorkflowTests(unittest.TestCase):
         result=w.mutate(self.root,'main-1',self.version,{'action':action,'task_id':'task1',**kw});self.version=result['version'];return result
     def add(self):self.update('add',objective='Fix requested heading',authority='Explicit user request turn1')
 
+    def test_dispatch_check_scopes_first_choice_task_permission_and_preference(self):
+        self.add()
+        check = lambda task_id='task1': w.dispatch_check(self.root, 'main-1', task_id)['next']
+        self.assertEqual(check(), 'resolve_scope_or_state')
+        v.set_session(self.root, 'main-1', 'build', 'Test imports')
+        self.assertEqual(check(), 'resolve_executor_setup')
+        v.set_executor(self.root, 'fixture-model', 'high')
+        self.assertEqual(check(), 'offer_three_choices')
+        self.update('dispatch_once', evidence=['User turn authorizing this task only'])
+        self.update('add', task_id='task2', objective='Second import', authority='Another request')
+        self.assertEqual(check(), 'use_task_permission')
+        self.assertEqual(check('task2'), 'offer_three_choices')
+        v.set_dispatch_preference(self.root, 'main-1', 'ask', 'Ask for each future assignment')
+        self.assertEqual(check(), 'ask_for_task')
+        self.update('dispatch_once', evidence=['User agreed to send this assignment'])
+        self.assertEqual(check(), 'use_task_permission')
+        self.assertEqual(check('task2'), 'ask_for_task')
+        with self.assertRaisesRegex(v.Conflict, 'settings changed'):
+            v.set_dispatch_preference(self.root, 'main-1', 'standing', 'User confirmed pair', expected_executor={})
+        self.assertEqual(check('task2'), 'ask_for_task')
+        v.set_dispatch_preference(self.root, 'main-1', 'standing', 'User confirmed pair')
+        self.assertEqual(check('task2'), 'use_standing')
+        self.update('route', task_id='task2', route='user_directed', reason='User retained this work in Main', evidence=['Newer user instruction'])
+        self.assertEqual(check('task2'), 'respect_current_owner')
+        common = self.f.common
+        replacement = dict(v.pair_for(common, 'main-1'), executor_thread='different-worker')
+        with self.assertRaisesRegex(v.Conflict, 'pair changed'):
+            v.set_dispatch_preference(self.root, 'main-1', 'standing', 'Mismatch', expected_pair=replacement)
+        v.bind_pair(common, 'main-1', replacement)
+        self.assertEqual(check(), 'offer_three_choices')
+        self.assertEqual(check('task2'), 'respect_current_owner')
+
+    def test_split_current_barrier_and_busy_worker(self):
+        self.assign()
+        self.update('add', task_id='mixed', objective='Rehearse and release', authority='User requested checks')
+        v.set_dispatch_preference(self.root, 'main-1', 'standing', 'Use existing worker for routine tasks')
+        next_step = w.dispatch_check(self.root, 'main-1', 'mixed')
+        self.assertEqual(next_step, {'next': 'reconcile_packet', 'task_id': 'task1', 'packet_id': 'packet1'})
+        def route(owner, **fields):
+            return self.update('route', task_id='mixed', route=owner, reason='Production change', **fields)
+        with self.assertRaisesRegex(v.Conflict, 'no independent'):
+            route('main_decision')
+        with self.assertRaisesRegex(v.Conflict, 'availability barrier'):
+            route('main_unavailable', barrier='busy')
+        with self.assertRaisesRegex(v.Conflict, 'already authorized'):
+            route('main_unavailable', barrier='authority', evidence=['Unrelated former task'])
+        route('main_unavailable', barrier='busy', evidence=['Worker has the first packet'])
+        with self.assertRaises(v.Conflict):
+            route('executor', executor_batch='Fixture tests')
+        ledger = route('executor', executor_batch='Fixture tests', main_keeps='Approve live change')
+        self.assertEqual(ledger['tasks']['mixed']['routing']['main_keeps'], 'Approve live change')
+        self.assertEqual(ledger['tasks']['mixed']['history'][-2]['barrier'], 'busy')
+        with self.assertRaisesRegex(v.Conflict, 'must be reconciled'):
+            self.update('assign', task_id='mixed', packet_id='new', worktree=self.root)
+        self.assertIsNone(w.read(self.root, 'main-1')['tasks']['mixed']['packet'])
+
+    def test_each_new_split_needs_a_reviewed_packet_for_that_batch(self):
+        self.add()
+        v.set_executor(self.root, 'fixture-model', 'high')
+        v.set_session(self.root, 'main-1', 'build', 'Check both stages')
+        def split(batch):
+            self.update('route', route='executor', reason='Offline checks before approval',
+                        executor_batch=batch, main_keeps='Live approval and independent review')
+        split('First fixture matrix')
+        self.update('assign', packet_id='first', worktree=self.root)
+        with self.assertRaisesRegex(v.Conflict, 'existing executor assignment'):
+            split('Next fixture matrix')
+        self.update('packet_state', packet_id='first', state='sent', evidence=['Native delivery'])
+        result = {'task_id':'task1', 'packet_id':'first', 'thread_id':'worker-1',
+                  'worktree':str(Path(self.root).resolve()), 'candidate':w.candidate(self.root)}
+        self.version = w.verify_return(self.root, 'main-1', 'task1', self.version, result)['version']
+        self.update('review', evidence=['Main verified first matrix'])
+        split('Next fixture matrix')
+        self.update('document', document_id='docs', state='not_needed', next_action='None', evidence=['Fixture only'])
+        with self.assertRaisesRegex(v.Conflict, 'current split'):
+            self.update('state', state='done', outcome_check=self.heading_check(), evidence=['Earlier packet'])
+        ledger = self.update('assign', packet_id='second', worktree=self.root)
+        self.assertEqual(ledger['tasks']['task1']['routing']['packet_id'], 'second')
+
     def heading_check(self):
         return {'surface': 'Fix requested heading', 'basis': 'direct', 'coverage': 'full',
                 'verdict': 'yes', 'observed': 'The requested heading appears in the rendered fixture'}

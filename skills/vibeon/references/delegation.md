@@ -2,7 +2,18 @@
 
 Use the host's existing-chat message tool for scoped work within the user's authorization. A previous explicit instruction for this same pair can cover the handoff. Selecting a model or starting planning alone grants no messaging authority.
 
-On the first useful handoff where coordination permission is unclear, ask whether Main may send bounded work to this registered executor during future authorized tasks, or whether to ask each time. For a standing choice, record the actual user instruction with `vibestack.py dispatch-policy --project PROJECT --session MAIN --policy standing --source 'user turn reference'`. Use `--policy ask` to revoke it. The preference is bound to this project, host and pair. A later user restriction takes priority immediately. Explicit permission for this task is sufficient without changing the saved preference. A different worker, specialist, project or external recipient needs its own authority.
+Before preparing a packet, check current steering and the originating permission for this assignment. On upgrade or resume, an earlier explicit grant for the same task and pair still covers it unless later instructions changed it. If that task-only grant has no ledger entry, verify the actual user turn and record the `dispatch_once` commitment update with its reference in `evidence`. Run `workflow.py dispatch-check --project PROJECT --session MAIN --task TASK` and follow its result.
+
+| Result | Main's next step |
+| --- | --- |
+| `use_standing` or `use_task_permission` | Check native availability, ownership and worktree, then send the bounded packet. A newer restriction always takes precedence. |
+| `offer_three_choices` | Name the proposed batch and offer **use this executor for routine work in this project**, **this task only**, and **ask each time**. |
+| `ask_for_task` | Ask for this task once. Use any explicit permission already given for this task. |
+| `reconcile_packet` | Locate the recorded packet and its native delivery or return before issuing another assignment. |
+| `respect_current_owner` | Follow the recorded owner. Route a newly authorized independent portion explicitly before preparing a packet. |
+| `resolve_scope_or_state` or `resolve_executor_setup` | Reconcile the open scope, pair or model before proceeding. |
+
+Save a durable answer with `vibestack.py dispatch-policy --project PROJECT --session MAIN --policy standing --source 'user turn reference'` or `--policy ask`. An answer that selects “ask each time” sets the future preference. If the same reply also authorizes the current batch, save `--policy ask` first, then record `dispatch_once` for that task. Otherwise wait for current-task permission. A task-only answer applies to that commitment and pair through continuation. The preference covers coordination with the named project, host and pair. Production actions, a different recipient and expanded scope each retain their own approval rules.
 
 Keep one owner per shared browser or writable resource. Give the chosen executor an entire repeatable batch and let Main independently check the return. If a side question arrives while the worker is active, answer it and resume the outstanding wait, review or delivery.
 
