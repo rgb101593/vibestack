@@ -99,8 +99,8 @@ def sweep(settings=SETTINGS, apply=False, identity_only=False):
         result = store.sweep(apply=True, namespaces=permitted)
         totals = days.setdefault(day.isoformat(), {'runs': 0, 'deleted_tasks': 0, 'deleted_bytes': 0})
         totals['runs'] += 1
-        for key in ('deleted_tasks', 'deleted_bytes'):
-            totals[key] += result[key]
+        for key in ('deleted_tasks', 'deleted_files', 'deleted_bytes'):
+            totals[key] = totals.get(key, 0) + result[key]
         atomic_file(last, json_bytes({'completed_at': now.isoformat(), **result, 'days': days}))
         return result
     finally:
@@ -122,7 +122,7 @@ def enrolled_projects(projects):
 
 
 def runtime(base):
-    payload = {name: Path(__file__).with_name(name).read_bytes() for name in ('cleanup_host.py', 'scratch_store.py')}
+    payload = {name: Path(__file__).with_name(name).read_bytes() for name in ('cleanup_host.py', 'scratch_store.py', 'scratch_policy.py')}
     digest = hashlib.sha256()
     for name, contents in sorted(payload.items()):
         digest.update(name.encode() + b'\0' + hashlib.sha256(contents).digest())

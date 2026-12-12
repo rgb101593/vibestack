@@ -100,6 +100,8 @@ def review(project, session, task_id=None, approved_digest=None):
             idle = time.time() - max(last, row['latest_change']) >= RETENTION_SECONDS
             if row['kept']:
                 action = 'kept'
+            elif row['closed_at'] is not None and row['categories']['copies']['files'] and not row['copies_verified_at']:
+                action = 'verify_copies'
             elif row['closed_at'] is not None:
                 action = 'check_retention'
             elif task['state'] in ('done', 'cancelled'):
@@ -138,7 +140,7 @@ def arm(common, main, task):
     store = configured_store(common, main)
     if store is not None:
         try:
-            store.close(namespace(common, main), task)
+            return store.finish(namespace(common, main), task)
         except FileNotFoundError:
             pass
 
@@ -146,6 +148,18 @@ def arm(common, main, task):
 def retention(common, main, task):
     store = configured_store(common, main, require_enrollment=False)
     return store.retention(namespace(common, main), task) if store else 'absent'
+
+
+def verify_copies(project, session, task_id, destination):
+    _, common, _ = v.identify(project)
+    with v.locked(common):
+        task = w.read(project, session)['tasks'].get(v.checked_id(task_id, 'task ID'))
+        store = configured_store(common, session)
+        if (not store or not task or task['state'] not in ('done', 'cancelled')
+                or not task.get('scratch_confirmation') or w.pending_packet(task)
+                or any(d['state'] not in ('published', 'not_needed') for d in task['documents'].values())):
+            raise v.Conflict('Only Main can verify copies for an enrolled, settled task')
+        return store.verify_copies(namespace(common, session), task_id, destination)
 
 
 def access(project, session, task_id, action, argv=None):
@@ -203,17 +217,18 @@ def access(project, session, task_id, action, argv=None):
         if action in ('keep', 'release'):
             return {'task_id': task_id, 'state': action}
         if action == 'run':
-            return store.run_in(path, argv).returncode
-        return {'task_id': task_id, 'path': str(path)}
+            return store.run_in(path, argv, store.areas(ns, task_id)).returncode
+        return {'task_id': task_id, 'path': str(path), 'areas': store.areas(ns, task_id)}
 
 
 def main():
     p = argparse.ArgumentParser(description=__doc__)
-    p.add_argument('action', choices=('allocate', 'run', 'keep', 'release', 'review', 'migrate'))
+    p.add_argument('action', choices=('allocate', 'run', 'keep', 'release', 'review', 'migrate', 'verify-copies'))
     p.add_argument('--project', required=True)
     p.add_argument('--session', required=True)
     p.add_argument('--task')
     p.add_argument('--approved-digest')
+    p.add_argument('--destination', help='Absolute local folder holding durable matches for copies/')
     a, command = p.parse_known_args()
     try:
         if command[:1] == ['--']:
@@ -226,7 +241,11 @@ def main():
             raise v.Conflict('Provide the reviewed --approved-digest')
         if a.action != 'migrate' and a.approved_digest:
             raise v.Conflict('Only migrate accepts an approved digest')
-        if a.action in ('review', 'migrate'):
+        if (a.action == 'verify-copies') != bool(a.destination):
+            raise v.Conflict('Use --destination only with verify-copies')
+        if a.action == 'verify-copies':
+            out = verify_copies(a.project, a.session, a.task, a.destination)
+        elif a.action in ('review', 'migrate'):
             out = review(a.project, a.session, a.task, a.approved_digest)
         else:
             out = access(a.project, a.session, a.task, a.action, command)

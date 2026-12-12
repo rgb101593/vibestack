@@ -452,7 +452,9 @@ def mutate(project,session,expected,operation):
             return {**ledger, 'scratch_path': str(directory)}
         if task is not None and task['state'] in ('done','cancelled') and task.get('scratch_confirmation'):
             try:
-                scratch.arm(common, session, task_id)
+                result = scratch.arm(common, session, task_id)
+                if result is not None:
+                    return {**ledger, 'scratch_cleanup': result}
             except (OSError, ValueError, scratch.UnsafeStoreError) as exc:
                 # The ledger is already durable. Do not misreport a successful CAS as
                 # rejected; cleanup remains unarmed and can be confirmed again.

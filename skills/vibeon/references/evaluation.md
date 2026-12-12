@@ -1,6 +1,6 @@
 # Pilot evaluation
 
-Compare similar ordinary and Persistent tasks by verified completion, duplicate sends, unnecessary permission prompts, corrections, elapsed time and total cost across both chats. Check whether Main stopped at the requested boundary and whether temporary files were kept, scheduled, changed or flagged for review.
+Compare similar ordinary and Persistent tasks by verified completion, duplicate sends, unnecessary permission prompts, corrections, elapsed time and total cost across both chats. Check whether Main stopped at the requested boundary. For enrolled builds check where task files went, compiler bytes removed at closeout, temporary files due after seven days and any protected copies or skipped work. Distinguish a preview from a deletion and partial file cleanup from retiring a task. Never count chat history or outside files as cleanup targets.
 
 Two kinds of evidence are required, the project's own acceptance checks, and checks of Vibestack's behavior. Main owns the review. A worker saying "pass" is not evidence by itself.
 
