@@ -59,6 +59,52 @@ class ScratchStoreTests(unittest.TestCase):
         self.assertEqual((result['deleted_tasks'], result['deleted_bytes']), (1, 5))
         self.assertFalse(p.exists())
 
+    def test_direct_late_write_restarts_retention_even_if_backdated(self):
+        p = self.task()
+        (p / 'nested').mkdir()
+        file = p / 'nested/result'
+        file.write_bytes(b'ab')
+        self.close_at(1000)
+        import time
+        time.sleep(.01)
+        file.write_bytes(b'cd')
+        os.utime(file, (10, 10))
+        due = 1000 + scratch.RETENTION_SECONDS
+        self.assertEqual(self.sweep_at(due)['skipped']['modified'], 1)
+        self.assertEqual(self.sweep_at(due, True)['skipped']['modified'], 1)
+        self.assertTrue(file.exists())
+        self.assertEqual(self.sweep_at(due + scratch.RETENTION_SECONDS - 1, True)['deleted_tasks'], 0)
+        self.assertEqual(self.sweep_at(due + scratch.RETENTION_SECONDS, True)['deleted_tasks'], 1)
+
+    def test_legacy_review_requires_exact_snapshot_and_migration_keeps_payload(self):
+        p = self.task()
+        file = p / 'file'
+        file.write_text('keep')
+        self.close_at(1)
+        state = self.root / 'state' / NS / 'task.json'
+        row = self.store._read_json(state)
+        row.pop('volume_uuid', None)
+        row.update(dev=-1, lock_dev=-1)
+        self.store._write_json(state, row)
+        volume = self.store._volume(self.root.stat().st_dev) or 'test-volume'
+        with patch.object(self.store, '_volume', return_value=volume):
+            first = self.store.review(NS, 'task')
+            self.assertTrue(first['legacy'])
+            self.assertEqual(row, self.store._read_json(state))
+            file.write_text('changed after preview')
+            with self.assertRaises(scratch.UnsafeStoreError):
+                self.store.review(NS, 'task', approved_digest=first['review_digest'])
+            (p/'link').symlink_to(file)
+            self.assertIsNone(self.store.review(NS, 'task')['review_digest'])
+            with self.assertRaises(scratch.UnsafeStoreError):
+                self.store.review(NS, 'task', approved_digest=first['review_digest'])
+            (p/'link').unlink()
+            approval = self.store.review(NS, 'task')['review_digest']
+            self.assertTrue(self.store.review(NS, 'task', approved_digest=approval)['kept'])
+            self.assertIsNone(self.store._read_json(state)['closed_at'])
+            self.assertEqual(self.store.sweep(True)['deleted_tasks'], 0)
+            self.assertEqual(file.read_text(), 'changed after preview')
+
     def test_keep_release_and_reopen(self):
         p = self.task()
         self.store.keep(NS, 'task')
@@ -68,7 +114,7 @@ class ScratchStoreTests(unittest.TestCase):
         self.close_at(2000)
         self.assertEqual(self.sweep_at(999999)['skipped']['kept'], 1)
         self.store.release(NS, 'task')
-        self.assertEqual(self.sweep_at(999999)['skipped']['not_expired'], 1)
+        self.assertEqual(self.sweep_at(999999)['skipped']['unconfirmed'], 1)
         self.close_at(999999)
         self.assertEqual(self.sweep_at(999999 + scratch.RETENTION_SECONDS, True)['deleted_tasks'], 1)
         self.assertFalse(p.exists())
@@ -376,7 +422,7 @@ class ScratchStoreTests(unittest.TestCase):
         result = self.store.run(NS, 'task', [sys.executable, '-c', "from pathlib import Path; Path('result').write_text('ok')"])
         self.assertEqual(result.returncode, 0)
         self.assertEqual((p / 'result').read_text(), 'ok')
-        self.assertEqual(self.sweep_at(999999)['skipped']['not_expired'], 1)
+        self.assertEqual(self.sweep_at(999999)['skipped']['unconfirmed'], 1)
 
 
 if __name__ == '__main__':

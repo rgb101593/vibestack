@@ -62,7 +62,9 @@ For one broken link, Main can fix it and open the destination. For a batch of ch
 
 ## Built around existing skills
 
-Main uses the project’s own skills for debugging, design, testing and review. The trusted recovery hook brings a saved checkpoint back into the chat after a restart or context compaction. Before continuing, Main or the executor must reconcile that checkpoint with the latest user instruction, open tasks and the current assignment, then acknowledge the installed release. The field review found a worker resuming an older task, which Main caught during review. On a configured Mac, the optional cleaner can remove a task’s registered temporary files seven days after confirmed closeout. For completed or cancelled work, Main explicitly keeps its scratch or confirms that outputs are saved and dependencies cleared. After a device number changes, cleanup requires independent volume and task identity checks. [Recovery](skills/vibeon/references/recovery.md) · [Seven-day cleanup](skills/vibeon/references/cleanup.md)
+Main uses the project’s own skills for debugging, design, testing and review. The trusted recovery hook brings a saved checkpoint back into the chat after a restart or context compaction. Before continuing, Main or the executor must reconcile that checkpoint with the latest user instruction, open tasks and the current assignment, then acknowledge the installed release. The field review found a worker resuming an older task, which Main caught during review.
+
+On a Mac with cleanup enabled, routing a substantial task prepares a shared temporary folder. Main keeps it or confirms the result is saved and nobody still needs the files. The cleaner then waits seven days. A late write restarts the wait. Idle tasks, uncertain ownership and possible leftovers outside the folder go to review. Only managed folders qualify for automatic removal. [Recovery](skills/vibeon/references/recovery.md) · [Seven-day cleanup](skills/vibeon/references/cleanup.md)
 
 ## Documentation that follows the work
 

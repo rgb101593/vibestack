@@ -2,7 +2,7 @@
 id: VIBESTACK
 title: Vibestack
 lifecycle: pilot
-verified: 2026-12-10
+verified: 2026-12-12
 evidence: []
 dependencies: []
 ---
@@ -17,6 +17,6 @@ For an authorized task, Main hands repetitive work to the selected executor and 
 
 One `/vibeon` covers small fixes and longer projects. The old `errand` and `project` spellings still work. Questions stay in planning, and a clear instruction to execute gives Main its scope. Before asking you to clear a blocker, Main checks the required client, account or source and records the result for that task.
 
-At completion or cancellation, Main explicitly keeps managed scratch or confirms durable outputs and cleared dependencies to start seven-day retention. A changed device number requires a previously recorded matching volume UUID and verified task and lock ownership. Older records without that evidence remain protected. [Cleanup procedure](../skills/vibeon/references/cleanup.md)
+On enrolled projects, routing substantial work prepares one temporary folder per task. A verified closeout can start seven-day retention in the same step. Main can keep the folder instead. A late change restarts the wait. Idle tasks and possible leftovers outside managed storage go to review. Old folders with uncertain volume identity stay protected. An individually approved migration keeps the files and clears any deadline. [Cleanup procedure](../skills/vibeon/references/cleanup.md)
 
 See the [setup guide](../docs/setup.md), [workflow overview](../README.md), [skill](../skills/vibeon/SKILL.md) and [release design](../docs/shareable-release.md). The project keeps accepted high-level documentation in this folder. When a change affects an instruction, review it against the running system and check the published copy.

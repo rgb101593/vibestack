@@ -165,6 +165,7 @@ def candidate(project):
 def mutate(project,session,expected,operation):
     root,common,path,info=location(project,session)
     with v.locked(common):
+        info = v.status(project, session)
         ledger=read(project,session)
         if type(expected) is not int or ledger['version']!=expected: raise v.Conflict('Commitments changed; read and reconcile first')
         if not isinstance(operation,dict): raise v.Conflict('Operation must be an object')
@@ -181,7 +182,7 @@ def mutate(project,session,expected,operation):
             objective = text(operation.get('objective'))
             request_kind = operation.get('request_kind', 'deliver')
             if request_kind not in ('deliver', 'assess'): raise v.Conflict('Choose deliver or assess')
-            tasks[task_id]={'objective':objective, 'authority':text(operation.get('authority')),
+            tasks[task_id]={'objective':objective, 'started_at':datetime.now(timezone.utc).timestamp(), 'authority':text(operation.get('authority')),
                             'outcome_surface':text(operation.get('outcome_surface', objective)), 'request_kind':request_kind,
                             'state':'open','evidence':evidence,'routing':None,'packet':None,'documents':{},'history':[],
                             'business_outcome':operation.get('business_outcome',False)}
@@ -207,8 +208,15 @@ def mutate(project,session,expected,operation):
                 task.pop('blocker_check', None)
             if state in ('done','cancelled'):
                 import scratch
-                if scratch.retention(common, session, task_id) not in ('absent','kept') and not task.get('scratch_confirmation'):
-                    raise v.Conflict('Choose scratch.py keep, or record scratch_confirm before closing the task')
+                retention = scratch.retention(common, session, task_id)
+                if retention not in ('absent','kept') and not task.get('scratch_confirmation'):
+                    if operation.get('outputs_durable') is not True:
+                        raise v.Conflict('Choose keep or verify outputs_durable in the closeout')
+                    if pending_packet(task) or any(d['state'] not in ('published','not_needed') for d in task['documents'].values()):
+                        raise v.Conflict('Outstanding worker or documentation still depends on this task')
+                    scratch.assert_idle(common, session, task_id)
+                    task['scratch_confirmation'] = {'outputs_durable': True, 'no_dependent_worker': True,
+                                                    'no_pending_publication': True, 'evidence': evidence}
             if state=='done' and (not task['routing'] or not task['documents']): raise v.Conflict('Record routing and documentation impact before completion')
             if state == 'done' and task['routing']['route'] == 'executor' and not task.get('packet'):
                 raise v.Conflict('Executor route has no reviewed assignment. Dispatch it or record the actual change of owner first.')
@@ -400,7 +408,13 @@ def mutate(project,session,expected,operation):
             task['history'].append(event)
         ledger['version']+=1
         if len(v.encoded(ledger))>256000:raise v.Conflict('Ledger too large; archive explicitly')
+        directory = None
+        if (kind in ('route', 'assign') and info['session']['mode'] == 'build'
+                and task['state'] == 'open' and task['routing']['route'] != 'main_tiny'):
+            directory = scratch.prepare(common, session, task_id)
         v.atomic_write(path,v.encoded(ledger))
+        if directory is not None:
+            return {**ledger, 'scratch_path': str(directory)}
         if task is not None and task['state'] in ('done','cancelled') and task.get('scratch_confirmation'):
             try:
                 scratch.arm(common, session, task_id)
@@ -525,7 +539,14 @@ def pre_report(project,session,task_id,claim=None):
                 any(d['state'] not in ('published', 'not_needed') for d in task['documents'].values()) or
                 (issue and (issue['state'] != 'resolved' or observed['state'] != 'closed'))):
             raise v.Conflict('Close and reconcile this commitment before reporting done')
+    outside = []
+    if claim == 'done' and task.get('started_at'):
+        import scratch
+        root, common, _ = v.identify(project)
+        if scratch.configured_store(common, session):
+            outside = scratch.outside_candidates(root, task_id, task['started_at'])
     return {'version':ledger['version'],'task_id':task_id,'recorded_issue':issue,'observed_issue':observed,'issue_mismatch':mismatch,
+            'outside_review_only': outside,
             'requested_outcome':task['objective'], 'requested_surface':task.get('outcome_surface', task['objective']),
             'outcome_check':task.get('outcome_check'), 'blocker_check':task.get('blocker_check'),
             'outstanding':outstanding,'same_issue_commitments':related,
