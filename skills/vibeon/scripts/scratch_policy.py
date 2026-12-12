@@ -46,7 +46,12 @@ def visible_use(payload):
             try:
                 if process.stat().st_uid != os.getuid():
                     continue
-                for link in [process / 'cwd', *(process / 'fd').iterdir()]:
+                descriptors = process / 'fd'
+                # A process can have a public PID but a descriptor directory owned
+                # by another account. Only inspect the current user's visible set.
+                if descriptors.stat().st_uid != os.getuid():
+                    continue
+                for link in [process / 'cwd', *descriptors.iterdir()]:
                     try:
                         name = os.readlink(link)
                     except FileNotFoundError:
@@ -60,7 +65,7 @@ def visible_use(payload):
     return False
 
 
-def file_hash(path, expected=None, *, different_from=None):
+def file_hash(path, expected=None, *, different_from=None, forbidden_directory=None):
     """Read a regular file through no-follow directory descriptors."""
     directory = os.open('/', _DIR)
     try:
@@ -68,6 +73,12 @@ def file_hash(path, expected=None, *, different_from=None):
             child = os.open(part, _DIR, dir_fd=directory)
             os.close(directory)
             directory = child
+            if forbidden_directory is not None:
+                # Resolve the physical boundary, including case-insensitive aliases and
+                # paths whose relative part descends back into managed storage.
+                current = os.fstat(directory)
+                if (current.st_dev, current.st_ino) == forbidden_directory:
+                    raise ValueError('A durable destination cannot be inside managed storage')
         fd = os.open(path.name, _READ, dir_fd=directory)
         with os.fdopen(fd, 'rb') as stream:
             st = os.fstat(fd)
@@ -130,11 +141,15 @@ class Plan:
         if (not dest.is_absolute() or '..' in dest.parts or dest.is_relative_to(self.root.parents[2])
                 or not self.groups['copies'] or len(os.fsencode(dest)) > 1024):
             raise ValueError('Use the absolute durable destination outside scratch and populate copies first')
+        store = self.root.parents[2].lstat()
+        if not stat.S_ISDIR(store.st_mode):
+            raise ValueError('Invalid store root')
         digest = hashlib.sha256()
         for path in sorted(self.groups['copies']):
             relative = Path(path).relative_to(self.root / 'copies')
             source = file_hash(Path(path), self.files[path])
-            if file_hash(dest / relative, different_from=self.files[path]) != source:
+            if file_hash(dest / relative, different_from=self.files[path],
+                         forbidden_directory=(store.st_dev, store.st_ino)) != source:
                 raise ValueError('The saved file does not match its task copy')
             digest.update(json.dumps([str(relative), self.files[path], source]).encode() + b'\n')
         return digest.hexdigest()

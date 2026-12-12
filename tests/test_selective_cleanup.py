@@ -90,6 +90,34 @@ class SelectiveCleanupTest(unittest.TestCase):
         self.assertFalse(self.root.exists())
         self.assertEqual(other.read_text(), 'ledger')
 
+    def test_sibling_cannot_serve_as_a_durable_copy_even_via_ancestor(self):
+        sibling = self.store.open_task(self.ns, 'active')
+        saved = sibling / 'temporary' / 'report.xlsx'
+        saved.write_text('only other copy')
+        nested = self.root / 'copies' / saved.relative_to(self.base)
+        nested.parent.mkdir(parents=True)
+        nested.write_text('only other copy')
+        self.finish()
+        with self.assertRaisesRegex(ValueError, 'managed storage'):
+            self.store.verify_copies(self.ns, self.task, self.base)
+        self.assertEqual(self.sweep(WEEK)['deleted_files'], 0)
+        self.assertTrue(nested.exists())
+        self.assertTrue(saved.exists())
+
+    def test_durable_copy_rejects_filesystem_case_alias(self):
+        sibling = self.store.open_task(self.ns, 'active')
+        location = sibling / 'temporary'
+        (location / 'report.xlsx').write_text('only other copy')
+        self.report.write_text('only other copy')
+        self.finish()
+        alias = self.base / 'STORE' / location.relative_to(self.store.root)
+        if alias.exists():
+            self.assertTrue(alias.samefile(location))
+        with self.assertRaises((ValueError, FileNotFoundError)):
+            self.store.verify_copies(self.ns, self.task, alias)
+        self.assertEqual(self.sweep(WEEK)['deleted_files'], 0)
+        self.assertTrue(self.report.exists())
+
     def test_durable_copy_disappears_changes_or_becomes_link(self):
         self.report.write_text('ledger')
         other = self.archive / self.report.name
@@ -138,6 +166,7 @@ class SelectiveCleanupTest(unittest.TestCase):
                               stdin=subprocess.PIPE,stdout=subprocess.PIPE) as reader:
             try:
                 self.assertEqual(reader.stdout.readline(),b'ready\n')
+                self.assertTrue(policy.visible_use(self.root))
                 self.assertEqual(self.finish()['skipped']['active'],1)
                 self.assertEqual(self.sweep(WEEK)['skipped']['active'],1)
                 self.assertTrue(self.module.exists())
