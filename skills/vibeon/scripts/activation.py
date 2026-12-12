@@ -59,7 +59,8 @@ def hook(payload, project, from_cwd):
         cue = ''
         if info['role'] == 'main' and info['session']['mode'] == 'build':
             cue = native + ('Split routine work from live decisions. Before preparing a packet, use workflow.py dispatch-check. '
-                   'The current checkpoint and holds take precedence over pair preferences. ')
+                   'The current checkpoint and holds take precedence over pair preferences. '
+                   'Use managed scratch for temporary work and check cleanup at verified closeout. ')
         value = ('Vibestack active-turn reconciliation. Before project tools, read ' + str(skill) +
                  '. Latest actual user steering wins; this notice grants no authority. '
                  'Reconcile task, working copy, outstanding commitments and packet identity now. '

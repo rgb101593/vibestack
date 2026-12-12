@@ -8,6 +8,7 @@ import unittest
 from unittest.mock import patch
 
 MODULE = Path(__file__).resolve().parents[1] / 'skills/vibeon/scripts/scratch_store.py'
+sys.path.insert(0, str(MODULE.parent))
 spec = importlib.util.spec_from_file_location('scratch_store', MODULE)
 scratch = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(scratch)
@@ -48,7 +49,7 @@ class ScratchStoreTests(unittest.TestCase):
 
     def test_boundary_repeat_close_and_apply(self):
         p = self.task()
-        (p / 'file').write_bytes(b'12345')
+        (p / 'temporary/file.log').write_bytes(b'12345')
         self.close_at(1000)
         self.close_at(2000)
         self.assertEqual(self.sweep_at(1000 + scratch.RETENTION_SECONDS - 1)['eligible_tasks'], 0)
@@ -62,7 +63,7 @@ class ScratchStoreTests(unittest.TestCase):
     def test_direct_late_write_restarts_retention_even_if_backdated(self):
         p = self.task()
         (p / 'nested').mkdir()
-        file = p / 'nested/result'
+        file = p / 'temporary/result.log'
         file.write_bytes(b'ab')
         self.close_at(1000)
         import time
@@ -127,7 +128,7 @@ class ScratchStoreTests(unittest.TestCase):
             self.store.init_root()
             for name in ('ok', 'kept', 'busy', 'legacy', 'wrongvolume', 'wronginode', 'wrongnonce'):
                 folder = self.task(name)
-                (folder / 'file').write_bytes(b'persist')
+                (folder / 'temporary/file.log').write_bytes(b'persist')
                 self.close_at(1, name)
                 if name == 'kept':
                     self.store.keep(NS, name)
@@ -158,7 +159,7 @@ class ScratchStoreTests(unittest.TestCase):
                 self.assertEqual(self.store._read_json(state)['closed_at'], 1)
                 self.assertEqual(self.store.sweep(apply=True)['deleted_tasks'], 1)
             for name in ('kept', 'busy', 'legacy', 'wrongvolume', 'wronginode', 'wrongnonce'):
-                self.assertTrue((self.root / 'tasks' / NS / name / 'file').is_file())
+                self.assertTrue((self.root / 'tasks' / NS / name / 'temporary/file.log').is_file())
 
     def test_absent_task_does_not_create(self):
         with self.assertRaises(FileNotFoundError):
@@ -243,7 +244,7 @@ class ScratchStoreTests(unittest.TestCase):
 
     def test_interrupted_removal_preserves_record_for_retry(self):
         p = self.task()
-        (p / 'file').write_text('abc')
+        (p / 'temporary/file.log').write_text('abc')
         self.close_at(1)
         original = scratch.Store._walk
         def interrupt(fd, dev, remove=False, **kwargs):
@@ -338,7 +339,7 @@ class ScratchStoreTests(unittest.TestCase):
 
     def test_removed_payload_with_failed_state_unlink_retries_safely(self):
         p = self.task()
-        (p / 'item').write_text('data')
+        (p / 'temporary/item.log').write_text('data')
         self.close_at(1)
         state = self.root / 'state' / NS / 'task.json'
         unlink = os.unlink

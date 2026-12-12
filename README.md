@@ -70,7 +70,11 @@ Already using Vibestack? On a supported client you can use `/persistent` with th
 
 Main uses the project’s own skills for debugging, design, testing and review. The trusted recovery hook brings a saved checkpoint back into the chat after a restart or context compaction. Before continuing, Main or the executor must reconcile that checkpoint with the latest user instruction, open tasks and the current assignment, then acknowledge the installed release. The field review found a worker resuming an older task, which Main caught during review.
 
-On a Mac with cleanup enabled, routing a substantial task prepares a shared temporary folder. Main keeps it or confirms the result is saved and nobody still needs the files. The cleaner then waits seven days. A late write restarts the wait. Idle tasks, uncertain ownership and possible leftovers outside the folder go to review. Only managed folders qualify for automatic removal. [Recovery](skills/vibeon/references/recovery.md) · [Seven-day cleanup](skills/vibeon/references/cleanup.md)
+## What gets cleaned up?
+
+On an enrolled Mac, Main and the executor share one task folder. Once Main verifies the result and closes the task, Vibestack can clear recognized compiler modules immediately. A daily job removes supported temporary scripts, logs and screenshots after seven days. Reports in the copies folder need a matching saved file and a separate seven-day wait. The job checks the match again before removal.
+
+Originals, unclassified files, earlier unsorted folders and explicit holds stay protected. A late edit restarts the wait. No chat needs to stay open. The cleaner leaves chat history and files outside managed storage alone. [Recovery](skills/vibeon/references/recovery.md) · [Cleanup rules and preview](skills/vibeon/references/cleanup.md)
 
 ## Documentation that follows the work
 

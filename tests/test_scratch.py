@@ -67,7 +67,7 @@ class ScratchLifecycleTests(unittest.TestCase):
         self.assertTrue(path.is_dir())
         (path/'sample.tmp').write_text('scratch')
         self.assertEqual(scratch.access(self.root, 'main-1', 'task1', 'run',
-                         [sys.executable, '-B', '-c', 'import tempfile,pathlib; assert pathlib.Path(tempfile.gettempdir()).resolve()==pathlib.Path.cwd()']), 0)
+                         [sys.executable, '-B', '-c', 'import tempfile,pathlib; assert pathlib.Path(tempfile.gettempdir()).resolve()==pathlib.Path.cwd()/"temporary"']), 0)
         outside = self.fixture.repo / 'probe-output.tmp'
         outside.write_text('review only')
         self.update('document', document_id='docs', state='not_needed', evidence=['No impact'], next_action='None')
@@ -81,6 +81,32 @@ class ScratchLifecycleTests(unittest.TestCase):
         report = w.pre_report(self.root, 'main-1', 'task1', 'done')
         self.assertIn(str(outside.resolve()), report['outside_review_only'])
         self.assertTrue(outside.exists())
+
+    def test_session_automatically_cleans_cache_and_can_verify_saved_reports(self):
+        result = self.update('route', route='main_decision', reason='Review results',
+                             why_no_batch='Final verification')
+        root = Path(result['scratch_path'])
+        code = ('import os,pathlib; p=lambda k:pathlib.Path(os.environ[k]); '
+                '(p("VIBESTACK_MODULE_CACHE")/"Test.pcm").write_bytes(b"CPCHtest"); '
+                '(p("VIBESTACK_TEMP")/"debug.log").write_text("ok"); '
+                '(p("VIBESTACK_COPIES")/"summary.pdf").write_text("durable")')
+        self.assertEqual(scratch.access(self.root,'main-1','task1','run',[sys.executable,'-B','-c',code]),0)
+        self.assertTrue((root/'compiler-cache/Test.pcm').exists())
+        with self.assertRaises(v.Conflict):
+            scratch.verify_copies(self.root,'main-1','task1',self.root)
+        self.update('document', document_id='docs', state='not_needed', evidence=['No impact'],next_action='None')
+        ledger=self.update('state',state='done',outputs_durable=True,evidence=['Outputs saved'],
+                           outcome_check={'surface':'Requested fix','basis':'direct','coverage':'full',
+                                          'verdict':'yes','observed':'Verified'})
+        self.assertEqual(ledger['scratch_cleanup']['deleted_files'],1)
+        self.assertFalse((root/'compiler-cache/Test.pcm').exists())
+        self.assertTrue((root/'temporary/debug.log').exists())
+        self.assertTrue((root/'copies/summary.pdf').exists())
+        saved=Path(self.root).resolve()/'summary.pdf'
+        saved.write_text('durable')
+        with self.assertRaises(v.Conflict):
+            scratch.verify_copies(self.root,'worker-1','task1',saved.parent)
+        self.assertEqual(scratch.verify_copies(self.root,'main-1','task1',saved.parent)['verified'],1)
 
     def test_idle_review_cannot_cancel_a_task_or_expire_its_payload(self):
         scratch.access(self.root, 'main-1', 'task1', 'allocate')

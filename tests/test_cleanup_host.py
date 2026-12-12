@@ -30,7 +30,7 @@ class CleanupHostTest(unittest.TestCase):
         host.atomic_file(self.settings, host.json_bytes({'version': 1, 'root': str(scratch), 'projects': {common: ['main']}}))
         for ns in (allowed, other):
             path = store.open_task(ns, 'old')
-            (path / 'file').write_bytes(b'fixture')
+            (path / 'temporary/file.log').write_bytes(b'fixture')
             with patch('scratch_store.time.time', return_value=100):
                 store.close(ns, 'old')
         preview = host.sweep(self.settings)
@@ -39,7 +39,7 @@ class CleanupHostTest(unittest.TestCase):
         self.assertFalse((self.base / 'last-sweep.json').exists())
         result = host.sweep(self.settings, apply=True)
         self.assertEqual((result['deleted_tasks'], result['deleted_bytes']), (1, 7))
-        self.assertTrue((scratch / 'tasks' / other / 'old' / 'file').exists())
+        self.assertTrue((scratch / 'tasks' / other / 'old' / 'temporary/file.log').exists())
         host.sweep(self.settings, apply=True)
         receipt = json.loads((self.base / 'last-sweep.json').read_text())
         self.assertEqual(receipt['deleted_tasks'], 0)

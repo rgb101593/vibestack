@@ -20,6 +20,8 @@ import tempfile
 import time
 import uuid
 
+import scratch_policy as policy
+
 RETENTION_SECONDS = 7 * 24 * 60 * 60
 _OWNER_MARKER = ".vibestack-owner.json"
 _NAMESPACE = re.compile(r"[0-9a-f]{64}\Z")
@@ -218,6 +220,15 @@ class Store:
             or type(s.get("dev")) is not int or type(s.get("ino")) is not int or type(s.get("kept")) is not bool
             or (s.get("closed_at") is not None and (type(s["closed_at"]) not in (int, float) or not 0 <= s["closed_at"] < 1e12))):
             raise UnsafeStoreError("invalid task state")
+        if 'areas' in s and (not isinstance(s['areas'], dict) or set(s['areas']) != set(policy.AREAS)
+                             or any(type(i) is not int or i <= 0 for i in s['areas'].values())):
+            raise UnsafeStoreError('Invalid task area identity')
+        if 'copy_proof' in s:
+            proof = s['copy_proof']
+            if (not isinstance(proof, dict) or not isinstance(proof.get('destination'), str)
+                    or not isinstance(proof.get('digest'), str) or not re.fullmatch(r'[0-9a-f]{64}', proof['digest'])
+                    or type(proof.get('at')) not in (int, float) or not 0 < proof['at'] < 1e12):
+                raise UnsafeStoreError('Invalid durable copy proof')
         nonce = s.get("nonce")
         if not isinstance(nonce, str) or not re.fullmatch(r"[0-9a-f]{32}", nonce) or os.pread(lock_fd, 33, 0) != nonce.encode("ascii"):
             raise UnsafeStoreError("lock ownership marker changed")
@@ -250,6 +261,8 @@ class Store:
                 s = self._state(state, namespace, task, lock_fd)
                 self._identity(payload, s)
                 s["closed_at"] = None
+                s.pop('copy_proof', None)
+                s.pop('delay_cache', None)
                 self._write_json(state, s)
             else:
                 # A pre-existing payload is never adopted, even after an interrupted create.
@@ -262,6 +275,11 @@ class Store:
                 os.fsync(lock_fd)
                 self._write_json(payload / _OWNER_MARKER, {"nonce": nonce})
                 record = {"version": 1, "nonce": nonce, "namespace": namespace, "task": task, "dev": st.st_dev, "ino": st.st_ino, "lock_dev": os.fstat(lock_fd).st_dev, "lock_ino": os.fstat(lock_fd).st_ino, "kept": False, "closed_at": None}
+                record['areas'] = {}
+                for area in policy.AREAS:
+                    directory = payload / area
+                    directory.mkdir(mode=0o700)
+                    record['areas'][area] = directory.lstat().st_ino
                 if self._volume(st.st_dev):
                     record["volume_uuid"] = self._volume(st.st_dev)
                 self._write_json(state, record)
@@ -272,6 +290,9 @@ class Store:
         with self._lock(lock, blocking=False) as lock_fd:
             s = self._state(state, namespace, task, lock_fd)
             self._identity(payload, s)
+            if action in ("reopen", "keep", "release"):
+                s.pop("copy_proof", None)
+                s.pop("delay_cache", None)
             if action == "reopen":
                 s["closed_at"] = None
             elif action == "close":
@@ -362,6 +383,40 @@ class Store:
     def close(self, namespace, task):
         self._update(namespace, task, "close")
 
+    def finish(self, namespace, task):
+        """Called only after the Main ledger commits a verified closeout."""
+        self.close(namespace, task)
+        return self.sweep(apply=True, namespaces={namespace}, cache_only=task)
+
+    def verify_copies(self, namespace, task, destination):
+        payload, state, lock = self._existing_paths(namespace, task)
+        with self._lock(lock, blocking=False) as fd:
+            row = self._state(state, namespace, task, fd)
+            if row['kept'] or row['closed_at'] is None or not row.get('areas'):
+                raise UnsafeStoreError('Verify copies after confirmed closeout without a hold')
+            self._identity(payload, row)
+            mounts = self._mountpoints()
+            if str(payload) in mounts or str(payload / _OWNER_MARKER) in mounts:
+                raise UnsafeStoreError('mount')
+            plan = policy.Plan(payload, row)
+            directory = os.open(payload, _FLAGS)
+            try:
+                if os.fstat(directory).st_ino != row['ino']:
+                    raise UnsafeStoreError('substitution')
+                self._walk(directory, row['dev'], path=str(payload), mountpoints=mounts,
+                           task_root=True, plan=plan)
+            finally:
+                os.close(directory)
+            digest = plan.verify(destination)
+            proof = row.get('copy_proof', {})
+            if proof.get('digest') != digest or proof.get('destination') != str(destination):
+                proof = dict(destination=str(destination), digest=digest, at=time.time())
+                row['copy_proof'] = proof
+                if len(json.dumps(row).encode()) > 4096:
+                    raise ValueError('Destination path exceeds the private state limit')
+                self._write_json(state, row)
+            return {'verified': len(plan.groups['copies']), 'eligible_after': proof['at'] + RETENTION_SECONDS}
+
     @contextlib.contextmanager
     def lease(self, namespace, task):
         """Hold a shared lease on an explicitly open task through the caller's work."""
@@ -371,17 +426,38 @@ class Store:
             self._identity(payload, s)
             if s["closed_at"] is not None:
                 raise UnsafeStoreError("task is closed; reopen before running")
+            mounts = self._mountpoints()
+            for name, ino in s.get('areas', {}).items():
+                if name not in policy.AREAS or str(payload / name) in mounts:
+                    raise UnsafeStoreError('Unsafe task area')
+                if self._private_dir(payload / name, s['dev']).st_ino != ino:
+                    raise UnsafeStoreError('Task area replaced')
             yield payload
 
     @staticmethod
-    def run_in(payload, argv):
+    def run_in(payload, argv, areas=False):
         env = {**os.environ, **dict.fromkeys(('TMPDIR', 'TEMP', 'TMP'), str(payload))}
+        if areas:
+            env.update(dict.fromkeys(('TMPDIR', 'TEMP', 'TMP', 'VIBESTACK_TEMP'), str(payload / 'temporary')))
+            env.update(dict.fromkeys(('CLANG_MODULE_CACHE_PATH', 'SWIFT_MODULECACHE_PATH',
+                                      'VIBESTACK_MODULE_CACHE'), str(payload / 'compiler-cache')))
+            env['VIBESTACK_COPIES'] = str(payload / 'copies')
         return subprocess.run(argv, cwd=payload, env=env, check=False)
+
+    def areas(self, namespace, task):
+        """Return owned working paths while a task lease is held."""
+        payload, state, _ = self._existing_paths(namespace, task)
+        areas = self._read_json(state).get('areas', {})
+        if not areas:
+            return {}
+        if set(areas) != set(policy.AREAS):
+            raise UnsafeStoreError('Invalid task areas')
+        return {name: str(payload / name) for name in policy.AREAS}
 
     def run(self, namespace, task, argv):
         """Run a command inside an existing task under a shared lease."""
         with self.lease(namespace, task) as payload:
-            return self.run_in(payload, argv)
+            return self.run_in(payload, argv, self.areas(namespace, task))
 
     @staticmethod
     def _mountpoints():
@@ -409,7 +485,8 @@ class Store:
         raise UnsafeStoreError("mount inspection unsupported")
 
     @staticmethod
-    def _walk(fd, dev, remove=False, *, path, mountpoints, task_root=False, snapshot=None, cutoff_ns=None):
+    def _walk(fd, dev, remove=False, *, path, mountpoints, task_root=False, snapshot=None, cutoff_ns=None,
+              plan=None, selected=None, prune_dirs=True):
         """Walk using directory descriptors; never follow links or cross devices."""
         total = 0
         if not os.access(".", os.W_OK | os.X_OK, dir_fd=fd):
@@ -431,6 +508,8 @@ class Store:
                 raise UnsafeStoreError("mount")
             if st.st_uid != os.getuid():
                 raise UnsafeStoreError("owner")
+            if plan is not None:
+                plan.observe(child_path, st, fd)
             if snapshot is not None:
                 snapshot.observe(child_path, st)
             if cutoff_ns is not None and max(st.st_ctime_ns, st.st_mtime_ns) > cutoff_ns:
@@ -442,8 +521,9 @@ class Store:
                     if (st.st_dev, st.st_ino) != (now.st_dev, now.st_ino):
                         raise UnsafeStoreError("substitution")
                     total += Store._walk(child, dev, remove, path=child_path, mountpoints=mountpoints,
-                                         snapshot=snapshot, cutoff_ns=cutoff_ns)
-                    if remove:
+                                         snapshot=snapshot, cutoff_ns=cutoff_ns, plan=plan,
+                                         selected=selected, prune_dirs=prune_dirs)
+                    if remove and prune_dirs:
                         now = os.stat(name, dir_fd=fd, follow_symlinks=False)
                         if (st.st_dev, st.st_ino) != (now.st_dev, now.st_ino):
                             raise UnsafeStoreError("substitution")
@@ -453,6 +533,13 @@ class Store:
             elif stat.S_ISREG(st.st_mode):
                 if st.st_nlink != 1:
                     raise UnsafeStoreError("hardlink")
+                if remove:
+                    if selected is None:
+                        raise UnsafeStoreError('Removal requires a preflight selection')
+                    if child_path not in selected:
+                        continue
+                    if selected[child_path] != policy.identity(st):
+                        raise UnsafeStoreError("modified")
                 total += st.st_size
                 if remove:
                     now = os.stat(name, dir_fd=fd, follow_symlinks=False)
@@ -483,6 +570,7 @@ class Store:
                 raise UnsafeStoreError("mount")
             self._private_dir(payload, dev)
             self._identity(payload, {**row, "dev": dev})
+            plan = policy.Plan(payload, row)
             tree = TreeSnapshot(preview=approved_digest is None)
             tree.digest.update(json.dumps(row, sort_keys=True).encode())
             tree.digest.update(str(dev).encode())
@@ -493,7 +581,7 @@ class Store:
                     raise UnsafeStoreError("substitution")
                 tree.observe(str(payload), st)
                 size = self._walk(directory, dev, path=str(payload), mountpoints=mounts,
-                                  task_root=True, snapshot=tree)
+                                  task_root=True, snapshot=tree, plan=plan)
             finally:
                 os.close(directory)
             digest = tree.digest.hexdigest()
@@ -508,13 +596,16 @@ class Store:
             return {"task": task, "path": str(payload), "legacy": legacy,
                     "kept": row["kept"], "closed_at": row["closed_at"],
                     "latest_change": tree.latest_ns / 1e9, "files": tree.files,
-                    "bytes": size, "links": tree.links,
+                    "bytes": size, "links": tree.links, "categories": plan.summary(),
+                    "copies_verified_at": row.get("copy_proof", {}).get("at"),
                     "review_digest": None if tree.links else digest}
 
-    def sweep(self, apply=False, include_tasks=False, namespaces=None, identity_only=False):
+    def sweep(self, apply=False, include_tasks=False, namespaces=None, identity_only=False, cache_only=None):
+        if cache_only is not None and (not _valid_task(cache_only) or not namespaces or len(namespaces) != 1):
+            raise ValueError('Cache closeout requires one exact enrolled task')
         dev = self._root()
         volume = self._volume(dev)
-        if apply and volume:
+        if apply and volume and cache_only is None:
             marker_path = self.root / ".scratch-root.json"
             marker = self._read_json(marker_path)
             if "volume_uuid" not in marker:
@@ -525,7 +616,7 @@ class Store:
                 raise ValueError("invalid namespace filter")
         mountpoints = self._mountpoints()
         result = {"eligible_tasks": 0, "eligible_bytes": 0, "deleted_tasks": 0, "deleted_bytes": 0, "skipped": {},
-                  "identity_updates": 0}
+                  "identity_updates": 0, "eligible_files": 0, "deleted_files": 0, "protected_files": 0}
         if include_tasks:
             result["eligible"] = []
         def skip(reason):
@@ -533,7 +624,8 @@ class Store:
         # State records are the sole authority; unknown payloads are untouched.
         for nsdir in (self.root / "state").iterdir():
             if namespaces is not None and nsdir.name not in namespaces:
-                skip("unregistered_namespace")
+                if cache_only is None:
+                    skip("unregistered_namespace")
                 continue
             if not _NAMESPACE.fullmatch(nsdir.name):
                 skip("invalid_namespace")
@@ -542,7 +634,7 @@ class Store:
                 if str(nsdir) in mountpoints:
                     raise UnsafeStoreError("namespace is a mount point")
                 self._private_dir(nsdir, self._root())
-                entries = list(nsdir.iterdir())
+                entries = [nsdir / (cache_only + ".json")] if cache_only else list(nsdir.iterdir())
             except (OSError, UnsafeStoreError):
                 skip("invalid_namespace")
                 continue
@@ -607,34 +699,75 @@ class Store:
                             st = os.fstat(fd)
                             if (st.st_dev, st.st_ino) != (s["dev"], s["ino"]):
                                 raise UnsafeStoreError("substitution")
+                            plan = policy.Plan(payload, s)
                             snapshot = TreeSnapshot()
                             # An interrupted final removal can leave only the ownership marker.
                             # Its recreation changes the directory time but there is no payload left.
                             if os.listdir(fd) != [_OWNER_MARKER]:
                                 snapshot.observe(str(payload), st)
-                            size = self._walk(fd, dev, path=str(payload), mountpoints=mountpoints,
-                                              task_root=True, snapshot=snapshot)
+                            self._walk(fd, dev, path=str(payload), mountpoints=mountpoints,
+                                       task_root=True, snapshot=snapshot, plan=plan)
                             sealed_ns = s.get("sealed_ns", int(s["closed_at"] * 1e9))
                             if type(sealed_ns) is not int or sealed_ns < 0 or sealed_ns > time.time_ns():
                                 raise UnsafeStoreError("invalid retention timestamp")
                             if snapshot.latest_ns > sealed_ns:
                                 # Never delete on the sweep that observes a late change.
                                 if apply:
-                                    s.update(closed_at=time.time(), sealed_ns=time.time_ns())
+                                    s.update(closed_at=time.time(), sealed_ns=time.time_ns(), delay_cache=True)
                                     self._write_json(state, s)
                                 skip("modified")
                                 continue
-                            if time.time() - s["closed_at"] < RETENTION_SECONDS:
+                            now = time.time()
+                            due = cache_only is None and now - s["closed_at"] >= RETENTION_SECONDS
+                            if not s.get('areas'):
+                                result['protected_files'] += len(plan.files)
+                                skip("unclassified")
+                                continue
+                            if s.get('delay_cache') and not due:
                                 skip("not_expired")
                                 continue
-                            result["eligible_tasks"] += 1
+                            selected = plan.select(s, due, now, RETENTION_SECONDS)
+                            final = due and len(selected) == len(plan.files)
+                            held = len(plan.groups['protected']) + sum(p not in selected for p in plan.groups['copies'])
+                            result['protected_files'] += held
+                            if not selected and not final:
+                                skip("protected" if held else "not_expired")
+                                continue
+                            try:
+                                busy = policy.visible_use(payload)
+                            except (OSError, subprocess.SubprocessError):
+                                skip("use_unknown")
+                                continue
+                            if busy:
+                                skip("active")
+                                continue
+                            size = sum(f[3] for f in selected.values())
+                            result["eligible_tasks"] += int(final)
+                            result["eligible_files"] += len(selected)
                             result["eligible_bytes"] += size
                             if include_tasks:
-                                result["eligible"].append({"namespace": nsdir.name, "task": task, "bytes": size})
+                                result["eligible"].append({"namespace": nsdir.name, "task": task, "bytes": size,
+                                                           "files": len(selected), "whole_task": final,
+                                                           "categories": plan.summary()})
                             if apply:
-                                removed_bytes = self._walk(fd, dev, remove=True, path=str(payload),
-                                                           mountpoints=mountpoints, task_root=True, cutoff_ns=sealed_ns)
                                 self._identity(payload, s)
+                                removed_bytes = self._walk(fd, dev, remove=True, path=str(payload),
+                                                           mountpoints=mountpoints, task_root=True, cutoff_ns=sealed_ns,
+                                                           selected=selected, prune_dirs=final)
+                                self._identity(payload, s)
+                                result["deleted_files"] += len(selected)
+                                result["deleted_bytes"] += removed_bytes
+                                if not final:
+                                    # Advance the seal past our own directory changes only
+                                    # when every remaining file still matches preflight.
+                                    stamp = time.time_ns()
+                                    remaining = policy.Plan(payload, s)
+                                    self._walk(fd, dev, path=str(payload), mountpoints=mountpoints,
+                                               task_root=True, plan=remaining)
+                                    if remaining.files == {p: sig for p, sig in plan.files.items() if p not in selected}:
+                                        s['sealed_ns'] = stamp
+                                        self._write_json(state, s)
+                                    continue
                                 os.unlink(_OWNER_MARKER, dir_fd=fd)
                                 try:
                                     os.rmdir(payload)
@@ -648,7 +781,6 @@ class Store:
                                 os.unlink(state)
                                 os.ftruncate(lock_fd, 0)
                                 result["deleted_tasks"] += 1
-                                result["deleted_bytes"] += removed_bytes
                         finally:
                             os.close(fd)
                 except BlockingIOError:
