@@ -32,7 +32,8 @@ class LaneTests(unittest.TestCase):
 
     def test_dispatch_preference_is_explicit_revocable_and_bound_to_the_pair(self):
         self.assertEqual(v.status(self.repo, 'main-server')['dispatch_preference'], {'policy': 'ask'})
-        v.set_dispatch_preference(self.repo, 'main-server', 'standing', 'User instruction for this pair')
+        from pilot_fixture import allow
+        allow(self.repo, 'main-server')
         self.assertEqual(v.status(self.repo, 'main-server')['dispatch_preference']['policy'], 'standing')
         self.assertEqual(v.status(self.repo, 'main-bugs')['dispatch_preference']['policy'], 'ask')
         self.assertEqual(v.status(self.repo, 'main-server')['session']['mode'], 'off')

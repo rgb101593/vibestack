@@ -36,9 +36,9 @@ On `add`, set `blocker_surface` when the prerequisite is already known. For a de
 
 ## Task scratch
 
-When an enrolled current authorized task needs disposable scratch, allocate one managed task folder using the [task scratch procedure](cleanup.md), and reuse it for that task. This includes small fixes. Main allocates the folder; the assigned executor uses the same task through the guarded command runner after native delivery is confirmed. An unenrolled task proceeds normally without managed scratch. Existing commitments and arbitrary folders are never automatically adopted. Keep durable outputs in their proper destinations.
+On enrolled builds, use the returned `scratch_path` from a substantial route or assignment. For a tiny task that needs temporary files, allocate explicitly. Follow the [task scratch procedure](cleanup.md). The assigned executor uses the same task through the guarded command runner after native delivery is confirmed. An unenrolled task proceeds normally without managed scratch. Existing commitments and arbitrary folders are never automatically adopted. Keep durable outputs in their proper destinations.
 
-Before completion or cancellation, keep managed scratch explicitly or record `scratch_confirm` after verifying durable outputs, worker returns and publication obligations. A subsequent change or new obligation disarms cleanup. Release a keep only when retention is no longer needed and confirm again to start the timer.
+Before completion or cancellation, keep managed scratch explicitly or verify durable outputs, worker returns and publication obligations. In the latter case include `"outputs_durable":true` with evidence in the state update or record `scratch_confirm` separately. Review any reported outside paths without deleting them. A subsequent change or new obligation disarms cleanup. Release a keep only when retention is no longer needed and confirm again to start the timer.
 
 ```json
 {"action":"scratch_confirm","task_id":"heading-fix","outputs_durable":true,"no_dependent_worker":true,"no_pending_publication":true,"evidence":["Reviewed durable outputs and reconciled worker and publication obligations"]}

@@ -10,6 +10,7 @@ import vibestack as v
 import workflow as w
 import recovery as r
 import cost
+from pilot_fixture import allow, select
 
 class WorkflowTests(unittest.TestCase):
     def setUp(self):
@@ -25,22 +26,28 @@ class WorkflowTests(unittest.TestCase):
         check = lambda task_id='task1': w.dispatch_check(self.root, 'main-1', task_id)['next']
         self.assertEqual(check(), 'resolve_scope_or_state')
         v.set_session(self.root, 'main-1', 'build', 'Test imports')
+        self.assertEqual(check(), 'reconcile_current')
+        select(self.root)
         self.assertEqual(check(), 'resolve_executor_setup')
         v.set_executor(self.root, 'fixture-model', 'high')
         self.assertEqual(check(), 'offer_three_choices')
         self.update('dispatch_once', evidence=['User turn authorizing this task only'])
         self.update('add', task_id='task2', objective='Second import', authority='Another request')
         self.assertEqual(check(), 'use_task_permission')
+        self.assertEqual(check('task2'), 'reconcile_current')
+        select(self.root, 'task2')
         self.assertEqual(check('task2'), 'offer_three_choices')
+        select(self.root)
         v.set_dispatch_preference(self.root, 'main-1', 'ask', 'Ask for each future assignment')
         self.assertEqual(check(), 'ask_for_task')
         self.update('dispatch_once', evidence=['User agreed to send this assignment'])
         self.assertEqual(check(), 'use_task_permission')
+        select(self.root, 'task2')
         self.assertEqual(check('task2'), 'ask_for_task')
         with self.assertRaisesRegex(v.Conflict, 'settings changed'):
             v.set_dispatch_preference(self.root, 'main-1', 'standing', 'User confirmed pair', expected_executor={})
         self.assertEqual(check('task2'), 'ask_for_task')
-        v.set_dispatch_preference(self.root, 'main-1', 'standing', 'User confirmed pair')
+        allow(self.root)
         self.assertEqual(check('task2'), 'use_standing')
         self.update('route', task_id='task2', route='user_directed', reason='User retained this work in Main', evidence=['Newer user instruction'])
         self.assertEqual(check('task2'), 'respect_current_owner')
@@ -49,13 +56,15 @@ class WorkflowTests(unittest.TestCase):
         with self.assertRaisesRegex(v.Conflict, 'pair changed'):
             v.set_dispatch_preference(self.root, 'main-1', 'standing', 'Mismatch', expected_pair=replacement)
         v.bind_pair(common, 'main-1', replacement)
+        select(self.root)
         self.assertEqual(check(), 'offer_three_choices')
+        select(self.root, 'task2')
         self.assertEqual(check('task2'), 'respect_current_owner')
 
     def test_split_current_barrier_and_busy_worker(self):
         self.assign()
         self.update('add', task_id='mixed', objective='Rehearse and release', authority='User requested checks')
-        v.set_dispatch_preference(self.root, 'main-1', 'standing', 'Use existing worker for routine tasks')
+        select(self.root, 'mixed')
         next_step = w.dispatch_check(self.root, 'main-1', 'mixed')
         self.assertEqual(next_step, {'next': 'reconcile_packet', 'task_id': 'task1', 'packet_id': 'packet1'})
         def route(owner, **fields):
@@ -83,6 +92,8 @@ class WorkflowTests(unittest.TestCase):
         def split(batch):
             self.update('route', route='executor', reason='Offline checks before approval',
                         executor_batch=batch, main_keeps='Live approval and independent review')
+        allow(self.root)
+        select(self.root)
         split('First fixture matrix')
         self.update('assign', packet_id='first', worktree=self.root)
         with self.assertRaisesRegex(v.Conflict, 'existing executor assignment'):
@@ -140,6 +151,8 @@ class WorkflowTests(unittest.TestCase):
     def assign(self):
         self.add();self.update('route',route='executor',reason='Bounded implementation with substantial file inspection')
         v.set_executor(self.root,'gpt-6.1-terra','ultra');v.set_session(self.root,'main-1','build','Fix heading')
+        allow(self.root)
+        select(self.root)
         self.update('assign',packet_id='packet1',worktree=self.root)
     def test_task_switch_retains_prior_commitment_and_cas(self):
         self.add();v.set_session(self.root,'main-1','plan','New unrelated question')

@@ -4,18 +4,18 @@ Use one private scratch directory for expendable work on a task during authorize
 
 ## During work
 
-Main allocates scratch when an active task in the commitment ledger needs it and its build scope is authorized. From the enrolled skill’s scripts directory:
+In an enrolled build, a substantive route or assignment returns `scratch_path`. Reuse that folder. For a tiny fix that needs scratch, or to recover its path, run `allocate` from the installed scripts directory.
 
 ```sh
 python3 -B scratch.py allocate --project "$PROJECT" --session "$MAIN" --task "$TASK"
 python3 -B scratch.py run --project "$PROJECT" --session "$SESSION" --task "$TASK" -- your-command arguments
 ```
 
-The allocation prints the absolute task directory. The run command starts there and holds the task lock until its foreground process finishes. For a command targeting source files, pass their project paths explicitly. Avoid detaching writers from a supervised command. Keep scratch active for asynchronous work and for tools that write directly to the returned path until their actual completion. An executor can run a command here once its current packet for this task and worktree has recorded delivery and is sent or running.
+The allocation prints the absolute task directory. The run command starts there, sets TMPDIR, TMP and TEMP for the child process, and holds a lease until the foreground command finishes. For a command targeting source files, pass their project paths explicitly. Avoid detaching writers from a supervised command. Keep scratch active for asynchronous work and for tools that write directly to the returned path until their actual completion. An executor can run a command here once its current packet for this task and worktree has recorded delivery and is sent or running.
 
 ## At closeout
 
-Before marking a task done or cancelled, Main settles its managed scratch. Use `scratch.py keep` to preserve files still needed by another worker, publication or user. Otherwise save durable outputs, check that no worker or publication depends on the files, record `scratch_confirm`, then close or cancel the task. The seven days begin at confirmed closeout. A task with no managed allocation needs no scratch decision. For an older closed or cancelled task, the same keep and confirm actions work after the fact. Reopening disarms the timer.
+Before marking a task done or cancelled, Main settles its managed scratch. Use `scratch.py keep` to preserve files still needed by another worker, publication or user. Otherwise save and check the durable outputs. Include `"outputs_durable":true` and evidence in the normal done or cancelled update. This checks the worker, documentation and lease before starting retention. If scheduling fails, read `scratch_cleanup` and retry confirmation after resolving the cause. The separate `scratch_confirm` action below remains available. The seven days begin at confirmed closeout. A task with no managed allocation needs no scratch decision. For an older closed or cancelled task, the same keep and confirm actions work after the fact. Reopening disarms the timer.
 
 ```json
 {"action":"scratch_confirm","task_id":"example","outputs_durable":true,"no_dependent_worker":true,"no_pending_publication":true,"evidence":["Result saved in the accepted deliverable."]}
@@ -24,6 +24,18 @@ Before marking a task done or cancelled, Main settles its managed scratch. Use `
 Main can run `scratch.py keep` with the same project, session and task options to retain a folder indefinitely. Use `scratch.py release` and confirm the finished task again to start a fresh retention period. Avoid placing shared dependencies in one task’s scratch folder. If a later task needs an artifact, move it to a durable location first.
 
 Cancelling a task with a running worker preserves the assignment for reconciliation. The worker stops safely. Main verifies the native stop and any partial outputs before recording `settle_cancelled_packet` with the task, packet, thread, worktree, disposition (`stopped` or verified `never_sent`), review and evidence. A kept folder remains kept until explicitly released.
+
+## Review before removing anything
+
+```sh
+python3 -B scratch.py review --project "$PROJECT" --session "$MAIN"
+```
+
+Inspect the task state, worker and publication dependencies, link count, bytes and last change. Seven idle days flag an open task for review. Check the real dependency before deciding to finish, keep or cancel. The daily sweep can only see filesystem inactivity. A change after closeout restarts seven days at the next applied sweep. A preview leaves the clock alone.
+
+Review and the done check can also suggest up to 25 paths from untracked, nonignored project files and task-named items in the system temp directory. These are filename and time matches only. Check their ownership separately. The cleaner never touches these paths.
+
+For a `legacy` row with a changed device number and no original volume UUID, show the user the exact path, contents and disposition. Only after explicit selection, run `scratch.py migrate --project "$PROJECT" --session "$MAIN" --task "$TASK" --approved-digest "$DIGEST"` using that row’s review digest. This rechecks the metadata snapshot, owner markers, directory and lock identity, volume, links and worker. Changed, busy or linked folders stay protected. Migration keeps the folder indefinitely and clears the old timer. A separate authorized release and fresh confirmation are required for removal.
 
 ## Host operation
 

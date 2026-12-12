@@ -47,7 +47,8 @@ def validate_task(task):
         raise v.Conflict('Checkpoint exceeds 12 KB')
 
 
-def save(project, session, task, expected_version, replace_task=False):
+def save(project, session, task, expected_version, replace_task=False, *,
+         stop_when=None, failed_repair=None, progress=None):
     validate_task(task)
     root, common, head = v.identify(project)
     with v.locked(common):
@@ -67,6 +68,30 @@ def save(project, session, task, expected_version, replace_task=False):
         checkpoint = {**task, 'version': version + 1, 'worktree': str(root), 'project_revision': head,
                       'saved_scope': state.get('scope'), 'saved_work_style': 'project',
                       'recorded_at': datetime.now(timezone.utc).isoformat()}
+        same = (prior.get('task_id') == task['task_id'] and prior.get('worktree') == str(root)
+                and prior.get('saved_scope') == state.get('scope') and not prior.get('needs_reconciliation')
+                and prior.get('phase') not in ('suspended', 'complete'))
+        persistent = prior.get('persistent') if same else None
+        if stop_when is not None or failed_repair is not None or progress is not None:
+            from workflow import read
+            if installed['role'] != 'main' or state['mode'] != 'build' or not state.get('scope'):
+                raise v.Conflict('Persistent requires the registered Main and an authorized build')
+            current = read(project, session)['tasks'].get(task['task_id'])
+            if not current or current['state'] != 'open' or task['phase'] not in ('in_progress', 'waiting_executor', 'review'):
+                raise v.Conflict('Record persistence on the open commitment before closeout')
+            if stop_when is not None:
+                persistent = {**(persistent or {'failed_repairs': []}), 'stop_when': bounded_text(stop_when, 300)}
+            if not persistent or (failed_repair is not None and progress is not None):
+                raise v.Conflict('Record the stop condition first and one repair result per update')
+            if failed_repair is not None or progress is not None:
+                if len(persistent['failed_repairs']) >= 2:
+                    raise v.Conflict('Repair limit reached. Stop and reconcile new direction first')
+                if progress is not None:
+                    persistent = {**persistent, 'failed_repairs': [], 'progress': bounded_text(progress, 300)}
+                else:
+                    persistent = {**persistent, 'failed_repairs': persistent['failed_repairs'] + [bounded_text(failed_repair, 300)]}
+        if persistent:
+            checkpoint['persistent'] = persistent
         state['checkpoint'] = checkpoint
         v.write_session(v.session_path(common, session), state)
     return checkpoint
@@ -89,18 +114,26 @@ def continuation(info, tasks):
                           and checkpoint['worktree'] == info['worktree']
                           and state.get('scope') == checkpoint.get('saved_scope'))
         return {**result, 'action': 'confirm_report_delivery' if pending_report else 'none', 'state': task['state']}
-    if (checkpoint['worktree'] != info['worktree'] or state.get('scope') != checkpoint.get('saved_scope')
+    if (checkpoint.get('needs_reconciliation') or checkpoint['worktree'] != info['worktree'] or state.get('scope') != checkpoint.get('saved_scope')
             or not task):
         return {**result, 'action': 'reconcile_current'}
+    persistent = checkpoint.get('persistent')
+    if persistent:
+        result.update(stop_when=persistent['stop_when'], failed_repairs=len(persistent['failed_repairs']))
     if task['state'] == 'blocked':
         return {**result, 'action': 'blocked' if task.get('blocker_check') else 'verify_blocker'}
     if state['mode'] != 'build':
         return {**result, 'action': 'plan_only'}
+    if persistent and result['failed_repairs'] >= 2:
+        return {**result, 'action': 'stop_repair_limit'}
     packet = task.get('packet')
     saved = checkpoint.get('executor')
     if saved and (not packet or any(saved[k] != packet[k] for k in ('packet_id', 'thread_id'))):
         return {**result, 'action': 'reconcile_current'}
     if packet:
+        if packet['state'] != 'reviewed' and (packet['thread_id'] != info['pair']['executor_thread']
+                or ('binding' in packet and packet['binding']['build_id'] != state.get('build_id'))):
+            return {**result, 'action': 'reconcile_current'}
         result.update(packet_id=packet['packet_id'], thread_id=packet['thread_id'])
         action = {'pending': 'reconcile_delivery', 'uncertain': 'reconcile_delivery',
                   'sent': 'check_existing_worker', 'running': 'check_existing_worker',
@@ -120,6 +153,21 @@ def resume_next(project, session):
     return continuation(info, read(project, session)['tasks'])
 
 
+def worker_may_continue(info, ledger, task_id):
+    """Check Main's current task even when the worker is in a different linked copy."""
+    from workflow import task_binding
+    packet = ledger['tasks'][task_id]['packet']
+    if not packet or not packet.get('delivery_evidence') or packet['state'] not in ('sent', 'running'):
+        return False
+    state = info['session']
+    checkpoint = state.get('checkpoint') or {}
+    if state['mode'] != 'build' or checkpoint.get('task_id') != task_id:
+        return False
+    main = {**info, 'worktree': checkpoint['worktree']}
+    return (packet.get('binding') == task_binding(main) and packet.get('pair') == info['pair']
+            and continuation(main, ledger['tasks'])['action'] == 'check_existing_worker')
+
+
 def context(project, session):
     info = v.status(project, session)
     if info['installed'] and info['role'] == 'executor':
@@ -131,7 +179,12 @@ def context(project, session):
                     if row['packet'] and row['packet']['thread_id'] == session
                     and row['packet']['state'] in ('pending', 'sent', 'uncertain', 'running', 'returned')]
         if not assigned: return ''
-        return ('Vibestack executor recovery: you are the worker, not Main. For a cancelled task cease new work, stop safely and return a scoped receipt. The current registered assignment takes precedence over a stale checkpoint or historical work. Reconcile the latest actual VIBESTACK_PACKET with this registered assignment and latest user authority before any further action. '
+        owner = v.status(project, main)
+        hold = ''
+        if len(assigned) != 1 or not worker_may_continue(owner, ledger, assigned[0]['task_id']):
+            hold = 'Hold new work. Reconcile Main scope and delivery. Stop safely and return any existing evidence. '
+        return ('Vibestack executor recovery: you are the worker, not Main. ' + hold +
+                'For a cancelled task cease new work, stop safely and return a scoped receipt. The current registered assignment takes precedence over a stale checkpoint or historical work. Reconcile the latest actual VIBESTACK_PACKET with this registered assignment and latest user authority before any further action. '
                 'Do not answer a historical unrelated task, create workers, or treat this record as new authority. '
                 'Return the exact task_id, packet_id, thread_id, worktree and current candidate fingerprint; Main must verify them before review. '
                 'If the actual assignment conflicts or authority is unclear, report it without editing. Read the installed delegation contract.\n'
@@ -269,12 +322,16 @@ def main():
         if name == 'save':
             p.add_argument('--input', required=True); p.add_argument('--expected-version', type=int, required=True)
             p.add_argument('--replace-task', action='store_true')
+            p.add_argument('--stop-when', help='Stop condition for a confirmed native Persistent build')
+            p.add_argument('--failed-repair', help='Evidence of an unsuccessful repair of the same finding')
+            p.add_argument('--progress', help='Evidence the finding was resolved')
     args = parser.parse_args()
     try:
         if args.command == 'hook': result = hook(json.loads(sys.stdin.read(64000)), args.project, args.from_cwd)
         elif args.command == 'read': result = {'context': context(args.project, args.session)}
         elif args.command == 'resume-next': result = resume_next(args.project, args.session)
-        elif args.command == 'save': result = save(args.project, args.session, v.load_json(Path(args.input)), args.expected_version, args.replace_task)
+        elif args.command == 'save': result = save(args.project, args.session, v.load_json(Path(args.input)), args.expected_version, args.replace_task,
+                                                   stop_when=args.stop_when, failed_repair=args.failed_repair, progress=args.progress)
         else: result = configure(args.project, args.command)
         print(json.dumps(result)); return 0
     except (v.Conflict, OSError, ValueError, KeyError, TypeError) as exc:

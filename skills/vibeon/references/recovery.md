@@ -24,6 +24,16 @@ Before the final answer, save `ready_to_report`, with the verified outcome and n
 
 If newer user steering replaces an unfinished task, reconcile any worker in flight and use `--replace-task` with the new task identity. A style change alone does not cancel a worker. Turning Vibestack off suspends the checkpoint; later activation does not automatically resume it. New chats do not inherit another chat's task. Recovery in a linked working copy identifies the original copy instead of assuming the current directory owns the files.
 
+## Native continuation
+
+Codex owns [Persistent mode](https://learn.chatgpt.com/docs/long-running-work?surface=app). In the desktop app, enable its availability in Settings → General if needed. In Main, select GPT-6.3 Astra, choose ∞ and confirm the picker shows Persistent. Submit the usual `/vibeon` request. On a supported host an already active Main can receive `/persistent <request>`. Where `/goal` starts a separate Goal mode, keep that distinction. Do not rely on stacking commands. A prompt hook can receive either an unconsumed prefix or the underlying command. Neither proves which native mode ran.
+
+For an authorized Persistent build, add the commitment first. Use the same checkpoint format as above and add `--stop-when 'All requested links open in the rendered help pages. Stop before publication.'` to the first save. Use the user's actual criteria. A bare activation still plans. An ordinary task needs no flag. Never start an automatic backlog scan, second goal, recurring job or worker loop.
+
+On each continuation, check current authority and the native mode, then use `resume-next`. The field `stop_when` follows that task, scope and Main working copy. Check the real result before stopping for success. If an approval, hold or dependency prevents the next action, record the specific blocker and stop that step. A changed request, reactivation or move requires a fresh checkpoint after reconciliation. Recheck the original packet even if the task changed. A saved checkpoint cannot turn on the host or cancel a running worker.
+
+On an unsuccessful repair of the same finding, add `--failed-repair 'evidence reference'` to the save. After a verified resolution, use `--progress 'verification reference'` before starting another finding. A side question, a save or a reworded stop condition never clears the counter. At `stop_repair_limit`, stop, verify the blocker, preserve the evidence and await new direction. Do not change scope to restart retries. Use the existing cost procedure for both chats, including retries and review. Follow any user budget.
+
 ## After a side question
 
 Keep the checkpoint and commitment under the same task ID. Save a concrete next action before waiting or switching attention. Answer a side or status question in a progress update, then continue the accepted task in the same turn. A question with a different deliverable, an explicit hold, or a correction to scope takes precedence. Carry a correction through to the existing worker under its current authority and verify acknowledgement before relying on the return.

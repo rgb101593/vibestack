@@ -120,34 +120,64 @@ def read(project,session):
     return value
 
 
-def dispatch_for_task(common, pair, task):
+def task_binding(info):
+    return {'build_id': info['session'].get('build_id'), 'worktree': info['worktree'],
+            'scope_digest': v.file_hash(v.encoded(info['session'].get('scope')))}
+
+
+def dispatch_for_task(common, info, task):
+    pair = info['pair']
     preference = v.dispatch_preference(common, pair)
     grant = task.get('dispatch_once', {})
-    if pair and grant.get('pair') == pair and grant.get('preference') == preference:
+    if (pair and grant.get('pair') == pair and grant.get('preference') == preference
+            and grant.get('binding') == task_binding(info)):
         return 'use_task_permission'
     return v.routine_handoff(pair, preference)
 
 
-def dispatch_check(project, session, task_id):
-    """Decide the coordination step for an eligible batch before preparing its packet."""
+def dispatch_decision(common, info, tasks, task_id, packet_id=None):
+    """One decision for preflight, assignment under lock, and the last check before sending."""
+    from recovery import continuation
+    if task_id not in tasks:
+        raise v.Conflict('Unknown commitment')
+    task = tasks[task_id]
+    state = info['session']
+    if state['mode'] != 'build' or not state.get('scope') or task['state'] != 'open':
+        return {'next': 'resolve_scope_or_state'}
+    step = continuation(info, tasks)
+    if step.get('task_id') != task_id or step['action'] in ('reconcile_current', 'stop_repair_limit'):
+        return {'next': 'reconcile_current', 'recovery': step['action']}
+    packet = task.get('packet')
+    for owner, other in tasks.items():
+        if pending_packet(other):
+            if (owner == task_id and packet_id is not None and packet['packet_id'] == packet_id
+                    and packet['state'] == 'pending' and packet.get('binding') == task_binding(info)
+                    and packet.get('pair') == info['pair'] and packet.get('executor') == info['executor']
+                    and step['action'] == 'reconcile_delivery'):
+                continue
+            return {'next': 'reconcile_packet', 'task_id': owner, 'packet_id': other['packet']['packet_id']}
+    if packet_id is not None:
+        if (not packet or packet['state'] != 'pending' or packet_id != packet['packet_id']
+                or state['checkpoint']['phase'] not in ('in_progress', 'waiting_executor')):
+            return {'next': 'reconcile_current'}
+        root, target_common, revision = v.identify(packet['worktree'])
+        if target_common != common or str(root) != packet['worktree'] or revision != packet['base_revision']:
+            return {'next': 'reconcile_current'}
+    elif step['action'] not in ('continue', 'verify_requested_outcome') or state['checkpoint']['phase'] != 'in_progress':
+        return {'next': 'reconcile_current'}
+    if not info['pair'].get('executor_thread') or info['executor']['state'] != 'selected':
+        return {'next': 'resolve_executor_setup'}
+    route = (task.get('routing') or {}).get('route')
+    if route in ('specialist', 'user_directed', 'main_decision', 'main_tiny'):
+        return {'next': 'respect_current_owner', 'route': route}
+    return {'next': dispatch_for_task(common, info, task)}
+
+
+def dispatch_check(project, session, task_id, packet_id=None):
     _, common, _ = v.identify(project)
     with v.locked(common):
         _, _, _, info = location(project, session)
-        tasks = read(project, session)['tasks']
-        if task_id not in tasks:
-            raise v.Conflict('Unknown commitment')
-        task = tasks[task_id]
-        if info['session']['mode'] != 'build' or task['state'] != 'open':
-            return {'next': 'resolve_scope_or_state'}
-        if not info['pair'].get('executor_thread') or info['executor']['state'] != 'selected':
-            return {'next': 'resolve_executor_setup'}
-        for owner, other in tasks.items():
-            if pending_packet(other):
-                return {'next': 'reconcile_packet', 'task_id': owner, 'packet_id': other['packet']['packet_id']}
-        route = (task.get('routing') or {}).get('route')
-        if route in ('specialist', 'user_directed', 'main_decision', 'main_tiny'):
-            return {'next': 'respect_current_owner', 'route': route}
-        return {'next': dispatch_for_task(common, info['pair'], task)}
+        return dispatch_decision(common, info, read(project, session)['tasks'], task_id, packet_id)
 
 
 def candidate(project):
@@ -165,6 +195,7 @@ def candidate(project):
 def mutate(project,session,expected,operation):
     root,common,path,info=location(project,session)
     with v.locked(common):
+        info = v.status(project, session)
         ledger=read(project,session)
         if type(expected) is not int or ledger['version']!=expected: raise v.Conflict('Commitments changed; read and reconcile first')
         if not isinstance(operation,dict): raise v.Conflict('Operation must be an object')
@@ -181,7 +212,7 @@ def mutate(project,session,expected,operation):
             objective = text(operation.get('objective'))
             request_kind = operation.get('request_kind', 'deliver')
             if request_kind not in ('deliver', 'assess'): raise v.Conflict('Choose deliver or assess')
-            tasks[task_id]={'objective':objective, 'authority':text(operation.get('authority')),
+            tasks[task_id]={'objective':objective, 'started_at':datetime.now(timezone.utc).timestamp(), 'authority':text(operation.get('authority')),
                             'outcome_surface':text(operation.get('outcome_surface', objective)), 'request_kind':request_kind,
                             'state':'open','evidence':evidence,'routing':None,'packet':None,'documents':{},'history':[],
                             'business_outcome':operation.get('business_outcome',False)}
@@ -207,8 +238,15 @@ def mutate(project,session,expected,operation):
                 task.pop('blocker_check', None)
             if state in ('done','cancelled'):
                 import scratch
-                if scratch.retention(common, session, task_id) not in ('absent','kept') and not task.get('scratch_confirmation'):
-                    raise v.Conflict('Choose scratch.py keep, or record scratch_confirm before closing the task')
+                retention = scratch.retention(common, session, task_id)
+                if retention not in ('absent','kept') and not task.get('scratch_confirmation'):
+                    if operation.get('outputs_durable') is not True:
+                        raise v.Conflict('Choose keep or verify outputs_durable in the closeout')
+                    if pending_packet(task) or any(d['state'] not in ('published','not_needed') for d in task['documents'].values()):
+                        raise v.Conflict('Outstanding worker or documentation still depends on this task')
+                    scratch.assert_idle(common, session, task_id)
+                    task['scratch_confirmation'] = {'outputs_durable': True, 'no_dependent_worker': True,
+                                                    'no_pending_publication': True, 'evidence': evidence}
             if state=='done' and (not task['routing'] or not task['documents']): raise v.Conflict('Record routing and documentation impact before completion')
             if state == 'done' and task['routing']['route'] == 'executor' and not task.get('packet'):
                 raise v.Conflict('Executor route has no reviewed assignment. Dispatch it or record the actual change of owner first.')
@@ -256,7 +294,8 @@ def mutate(project,session,expected,operation):
             pair = v.pair_for(common, session)
             if task['state'] != 'open' or not pair or pair['main_thread'] != session or not pair.get('executor_thread') or not evidence:
                 raise v.Conflict('Task permission needs an open task, its registered pair and the user instruction')
-            task['dispatch_once'] = {'pair': pair, 'preference': v.dispatch_preference(common, pair), 'source': evidence}
+            task['dispatch_once'] = {'pair': pair, 'preference': v.dispatch_preference(common, pair),
+                                     'binding': task_binding(info), 'source': evidence}
         elif kind=='route':
             route=operation.get('route');reason=text(operation.get('reason'))
             if route not in ('executor','main_tiny','main_decision','main_unavailable','specialist','user_directed'): raise v.Conflict('Invalid execution route')
@@ -282,7 +321,7 @@ def mutate(project,session,expected,operation):
                 barrier = operation.get('barrier')
                 if barrier not in ('busy', 'access', 'setup', 'authority') or not evidence:
                     raise v.Conflict('Identify the current availability barrier and its evidence')
-                if barrier == 'authority' and dispatch_for_task(common, v.pair_for(common, session), task) in ('use_standing', 'use_task_permission'):
+                if barrier == 'authority' and dispatch_for_task(common, info, task) in ('use_standing', 'use_task_permission'):
                     raise v.Conflict('Routine handoff already authorized; record a newer restriction as user_directed')
                 task['routing']['barrier'] = barrier
             if route == 'main_tiny':
@@ -296,12 +335,16 @@ def mutate(project,session,expected,operation):
             if not info['pair']['executor_thread'] or info['executor']['state']!='selected': raise v.Conflict('Resolve executor and model first')
             if task['packet'] and task['packet']['state']!='reviewed': raise v.Conflict('Reconcile outstanding packet before replacement')
             if any(other is not task and other['packet'] and other['packet']['state']!='reviewed' for other in tasks.values()): raise v.Conflict('Existing executor assignment must be reconciled first')
+            decision = dispatch_decision(common, info, tasks, task_id)
+            if decision['next'] not in ('use_standing', 'use_task_permission'):
+                raise v.Conflict('Assignment withheld: ' + decision['next'])
             target=operation.get('worktree');target_root,target_common,_=v.identify(text(target))
             if target_common!=common: raise v.Conflict('Packet worktree must belong to this project')
             task.pop('outcome_check', None)
             task['packet']={'packet_id':v.checked_id(operation.get('packet_id'),'packet ID'),'thread_id':info['pair']['executor_thread'],
                             'worktree':str(target_root),'base_revision':v.git(target_root,'rev-parse','HEAD'),
-                            'state':'pending','candidate':None}
+                            'state':'pending','candidate':None,
+                            'binding':task_binding(info), 'pair':info['pair'], 'executor':info['executor']}
             if 'executor_batch' in task['routing']:
                 task['routing']['packet_id'] = task['packet']['packet_id']
         elif kind=='packet_state':
@@ -400,7 +443,13 @@ def mutate(project,session,expected,operation):
             task['history'].append(event)
         ledger['version']+=1
         if len(v.encoded(ledger))>256000:raise v.Conflict('Ledger too large; archive explicitly')
+        directory = None
+        if (kind in ('route', 'assign') and info['session']['mode'] == 'build'
+                and task['state'] == 'open' and task['routing']['route'] != 'main_tiny'):
+            directory = scratch.prepare(common, session, task_id)
         v.atomic_write(path,v.encoded(ledger))
+        if directory is not None:
+            return {**ledger, 'scratch_path': str(directory)}
         if task is not None and task['state'] in ('done','cancelled') and task.get('scratch_confirmation'):
             try:
                 scratch.arm(common, session, task_id)
@@ -525,7 +574,14 @@ def pre_report(project,session,task_id,claim=None):
                 any(d['state'] not in ('published', 'not_needed') for d in task['documents'].values()) or
                 (issue and (issue['state'] != 'resolved' or observed['state'] != 'closed'))):
             raise v.Conflict('Close and reconcile this commitment before reporting done')
+    outside = []
+    if claim == 'done' and task.get('started_at'):
+        import scratch
+        root, common, _ = v.identify(project)
+        if scratch.configured_store(common, session):
+            outside = scratch.outside_candidates(root, task_id, task['started_at'])
     return {'version':ledger['version'],'task_id':task_id,'recorded_issue':issue,'observed_issue':observed,'issue_mismatch':mismatch,
+            'outside_review_only': outside,
             'requested_outcome':task['objective'], 'requested_surface':task.get('outcome_surface', task['objective']),
             'outcome_check':task.get('outcome_check'), 'blocker_check':task.get('blocker_check'),
             'outstanding':outstanding,'same_issue_commitments':related,
@@ -535,6 +591,7 @@ def pre_report(project,session,task_id,claim=None):
 def main():
     p=argparse.ArgumentParser(description=__doc__);p.add_argument('action',choices=('read','summary','update','verify-return','candidate','guard-widen','pre-report','dispatch-check'))
     p.add_argument('--project',required=True);p.add_argument('--session');p.add_argument('--input');p.add_argument('--expected-version',type=int);p.add_argument('--task')
+    p.add_argument('--packet', help='Recheck only this just-prepared packet immediately before first send')
     p.add_argument('--claim', choices=('yes', 'done', 'blocked'), help='Verify the claim for this task')
     a=p.parse_args()
     try:
@@ -542,7 +599,7 @@ def main():
         elif a.action=='read':out=read(a.project,a.session)
         elif a.action=='summary':out=summary(a.project,a.session)
         elif a.action=='guard-widen':out=guard_widen(a.project,a.session,a.task)
-        elif a.action=='dispatch-check':out=dispatch_check(a.project,a.session,a.task)
+        elif a.action=='dispatch-check':out=dispatch_check(a.project,a.session,a.task,a.packet)
         elif a.action=='pre-report':out=pre_report(a.project,a.session,a.task,a.claim)
         elif a.action=='verify-return':out=verify_return(a.project,a.session,a.task,a.expected_version,v.load_json(Path(a.input)))
         else:out=mutate(a.project,a.session,a.expected_version,v.load_json(Path(a.input)))

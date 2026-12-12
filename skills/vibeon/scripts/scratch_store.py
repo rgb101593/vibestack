@@ -7,6 +7,7 @@ from __future__ import annotations
 
 import contextlib
 import fcntl
+import hashlib
 import json
 import os
 from pathlib import Path
@@ -28,6 +29,22 @@ _TASK = re.compile(r"[A-Za-z0-9][A-Za-z0-9._-]{0,127}\Z")
 def _valid_task(task):
     return isinstance(task, str) and bool(_TASK.fullmatch(task)) and ".." not in task
 _FLAGS = os.O_RDONLY | getattr(os, "O_NOFOLLOW", 0) | getattr(os, "O_DIRECTORY", 0)
+
+
+class TreeSnapshot:
+    """Bounded metadata for a read-only preview or an idle-tree check."""
+    def __init__(self, *, preview=False):
+        self.preview = preview
+        self.links = 0
+        self.latest_ns = 0
+        self.digest = hashlib.sha256()
+        self.files = 0
+
+    def observe(self, path, st):
+        self.latest_ns = max(self.latest_ns, st.st_ctime_ns, st.st_mtime_ns)
+        self.files += int(stat.S_ISREG(st.st_mode))
+        fields = (path, st.st_ino, st.st_mode, st.st_size, st.st_mtime_ns, st.st_ctime_ns)
+        self.digest.update(json.dumps(fields).encode() + b"\n")
 
 
 class UnsafeStoreError(RuntimeError):
@@ -195,7 +212,7 @@ class Store:
         finally:
             os.close(fd)
 
-    def _state(self, path, namespace, task, lock_fd, *, reconcile_device=False):
+    def _state(self, path, namespace, task, lock_fd, *, reconcile_device=False, preview_legacy=False):
         s = self._read_json(path)
         if (not isinstance(s, dict) or s.get("version") != 1 or s.get("namespace") != namespace or s.get("task") != task
             or type(s.get("dev")) is not int or type(s.get("ino")) is not int or type(s.get("kept")) is not bool
@@ -209,7 +226,7 @@ class Store:
             raise UnsafeStoreError("lock identity changed")
         if "volume_uuid" in s and (not s["volume_uuid"] or s["volume_uuid"] != self._volume(lock_st.st_dev)):
             raise UnsafeStoreError("volume_unverified")
-        if s["dev"] != lock_st.st_dev and not (reconcile_device and s.get("volume_uuid")):
+        if s["dev"] != lock_st.st_dev and not (preview_legacy or (reconcile_device and s.get("volume_uuid"))):
             raise UnsafeStoreError("device_changed")
         return s
 
@@ -260,6 +277,7 @@ class Store:
             elif action == "close":
                 if s["closed_at"] is None:
                     s["closed_at"] = time.time()
+                    s["sealed_ns"] = time.time_ns()
             elif action == "keep":
                 s["kept"] = True
             elif action == "release":
@@ -355,10 +373,15 @@ class Store:
                 raise UnsafeStoreError("task is closed; reopen before running")
             yield payload
 
+    @staticmethod
+    def run_in(payload, argv):
+        env = {**os.environ, **dict.fromkeys(('TMPDIR', 'TEMP', 'TMP'), str(payload))}
+        return subprocess.run(argv, cwd=payload, env=env, check=False)
+
     def run(self, namespace, task, argv):
         """Run a command inside an existing task under a shared lease."""
         with self.lease(namespace, task) as payload:
-            return subprocess.run(argv, cwd=payload, check=False)
+            return self.run_in(payload, argv)
 
     @staticmethod
     def _mountpoints():
@@ -386,12 +409,12 @@ class Store:
         raise UnsafeStoreError("mount inspection unsupported")
 
     @staticmethod
-    def _walk(fd, dev, remove=False, *, path, mountpoints, task_root=False):
+    def _walk(fd, dev, remove=False, *, path, mountpoints, task_root=False, snapshot=None, cutoff_ns=None):
         """Walk using directory descriptors; never follow links or cross devices."""
         total = 0
         if not os.access(".", os.W_OK | os.X_OK, dir_fd=fd):
             raise UnsafeStoreError("permission")
-        names = os.listdir(fd)
+        names = sorted(os.listdir(fd))
         nameset = set(names)
         if {"HEAD", "objects"} <= nameset and ("refs" in nameset or "packed-refs" in nameset):
             raise UnsafeStoreError("git")
@@ -408,13 +431,18 @@ class Store:
                 raise UnsafeStoreError("mount")
             if st.st_uid != os.getuid():
                 raise UnsafeStoreError("owner")
+            if snapshot is not None:
+                snapshot.observe(child_path, st)
+            if cutoff_ns is not None and max(st.st_ctime_ns, st.st_mtime_ns) > cutoff_ns:
+                raise UnsafeStoreError("modified")
             if stat.S_ISDIR(st.st_mode):
                 child = os.open(name, _FLAGS, dir_fd=fd)
                 try:
                     now = os.fstat(child)
                     if (st.st_dev, st.st_ino) != (now.st_dev, now.st_ino):
                         raise UnsafeStoreError("substitution")
-                    total += Store._walk(child, dev, remove, path=child_path, mountpoints=mountpoints)
+                    total += Store._walk(child, dev, remove, path=child_path, mountpoints=mountpoints,
+                                         snapshot=snapshot, cutoff_ns=cutoff_ns)
                     if remove:
                         now = os.stat(name, dir_fd=fd, follow_symlinks=False)
                         if (st.st_dev, st.st_ino) != (now.st_dev, now.st_ino):
@@ -430,12 +458,58 @@ class Store:
                     now = os.stat(name, dir_fd=fd, follow_symlinks=False)
                     if (st.st_dev, st.st_ino) != (now.st_dev, now.st_ino) or now.st_nlink != 1:
                         raise UnsafeStoreError("substitution")
+                    if (st.st_ctime_ns, st.st_mtime_ns, st.st_size) != (now.st_ctime_ns, now.st_mtime_ns, now.st_size):
+                        raise UnsafeStoreError("modified")
                     os.unlink(name, dir_fd=fd)
             elif stat.S_ISLNK(st.st_mode):
+                if snapshot is not None and snapshot.preview and not remove:
+                    snapshot.links += 1
+                    continue
                 raise UnsafeStoreError("symlink")
             else:
                 raise UnsafeStoreError("special_file")
         return total
+
+    def review(self, namespace, task, *, approved_digest=None):
+        """Inspect one idle task. Explicit migration always holds its contents."""
+        payload, state, lock = self._existing_paths(namespace, task)
+        with self._lock(lock, blocking=False) as fd:
+            stored = self._read_json(state)
+            dev = self._root()
+            legacy = stored.get("dev") != dev and "volume_uuid" not in stored
+            row = self._state(state, namespace, task, fd, preview_legacy=legacy, reconcile_device=True)
+            mounts = self._mountpoints()
+            if str(payload) in mounts or str(payload / _OWNER_MARKER) in mounts:
+                raise UnsafeStoreError("mount")
+            self._private_dir(payload, dev)
+            self._identity(payload, {**row, "dev": dev})
+            tree = TreeSnapshot(preview=approved_digest is None)
+            tree.digest.update(json.dumps(row, sort_keys=True).encode())
+            tree.digest.update(str(dev).encode())
+            directory = os.open(payload, _FLAGS)
+            try:
+                st = os.fstat(directory)
+                if (st.st_dev, st.st_ino) != (dev, row["ino"]):
+                    raise UnsafeStoreError("substitution")
+                tree.observe(str(payload), st)
+                size = self._walk(directory, dev, path=str(payload), mountpoints=mounts,
+                                  task_root=True, snapshot=tree)
+            finally:
+                os.close(directory)
+            digest = tree.digest.hexdigest()
+            if approved_digest is not None:
+                volume = self._volume(dev)
+                if not legacy or not volume or approved_digest != digest:
+                    raise UnsafeStoreError("review the exact legacy folder again")
+                self._identity(payload, {**row, "dev": dev})
+                row.update(dev=dev, lock_dev=dev, volume_uuid=volume, kept=True, closed_at=None)
+                self._write_json(state, row)
+                return {"task": task, "path": str(payload), "migrated": True, "kept": True}
+            return {"task": task, "path": str(payload), "legacy": legacy,
+                    "kept": row["kept"], "closed_at": row["closed_at"],
+                    "latest_change": tree.latest_ns / 1e9, "files": tree.files,
+                    "bytes": size, "links": tree.links,
+                    "review_digest": None if tree.links else digest}
 
     def sweep(self, apply=False, include_tasks=False, namespaces=None, identity_only=False):
         dev = self._root()
@@ -500,8 +574,22 @@ class Store:
                         if s["kept"]:
                             skip("kept")
                             continue
-                        if s["closed_at"] is None or time.time() - s["closed_at"] < RETENTION_SECONDS:
-                            skip("not_expired")
+                        if s["closed_at"] is None:
+                            idle = time.time() - state.stat().st_mtime >= RETENTION_SECONDS
+                            if idle:
+                                self._identity(payload, s)
+                                if str(payload) in mountpoints or str(payload / _OWNER_MARKER) in mountpoints:
+                                    raise UnsafeStoreError("mount")
+                                directory = os.open(payload, _FLAGS)
+                                try:
+                                    snapshot = TreeSnapshot()
+                                    snapshot.observe(str(payload), os.fstat(directory))
+                                    self._walk(directory, dev, path=str(payload), mountpoints=mountpoints,
+                                               task_root=True, snapshot=snapshot)
+                                    idle = time.time() - snapshot.latest_ns / 1e9 >= RETENTION_SECONDS
+                                finally:
+                                    os.close(directory)
+                            skip("review_inactive" if idle else "unconfirmed")
                             continue
                         # A missing payload may indicate a crash after rmdir.
                         try:
@@ -519,13 +607,33 @@ class Store:
                             st = os.fstat(fd)
                             if (st.st_dev, st.st_ino) != (s["dev"], s["ino"]):
                                 raise UnsafeStoreError("substitution")
-                            size = self._walk(fd, st.st_dev, path=str(payload), mountpoints=mountpoints, task_root=True)
+                            snapshot = TreeSnapshot()
+                            # An interrupted final removal can leave only the ownership marker.
+                            # Its recreation changes the directory time but there is no payload left.
+                            if os.listdir(fd) != [_OWNER_MARKER]:
+                                snapshot.observe(str(payload), st)
+                            size = self._walk(fd, dev, path=str(payload), mountpoints=mountpoints,
+                                              task_root=True, snapshot=snapshot)
+                            sealed_ns = s.get("sealed_ns", int(s["closed_at"] * 1e9))
+                            if type(sealed_ns) is not int or sealed_ns < 0 or sealed_ns > time.time_ns():
+                                raise UnsafeStoreError("invalid retention timestamp")
+                            if snapshot.latest_ns > sealed_ns:
+                                # Never delete on the sweep that observes a late change.
+                                if apply:
+                                    s.update(closed_at=time.time(), sealed_ns=time.time_ns())
+                                    self._write_json(state, s)
+                                skip("modified")
+                                continue
+                            if time.time() - s["closed_at"] < RETENTION_SECONDS:
+                                skip("not_expired")
+                                continue
                             result["eligible_tasks"] += 1
                             result["eligible_bytes"] += size
                             if include_tasks:
                                 result["eligible"].append({"namespace": nsdir.name, "task": task, "bytes": size})
                             if apply:
-                                removed_bytes = self._walk(fd, st.st_dev, remove=True, path=str(payload), mountpoints=mountpoints, task_root=True)
+                                removed_bytes = self._walk(fd, dev, remove=True, path=str(payload),
+                                                           mountpoints=mountpoints, task_root=True, cutoff_ns=sealed_ns)
                                 self._identity(payload, s)
                                 os.unlink(_OWNER_MARKER, dir_fd=fd)
                                 try:
@@ -546,6 +654,6 @@ class Store:
                 except BlockingIOError:
                     skip("active")
                 except (OSError, ValueError, TypeError, json.JSONDecodeError, UnsafeStoreError) as exc:
-                    reason = str(exc) if isinstance(exc, UnsafeStoreError) and str(exc) in {"device_changed", "volume_unverified", "git", "mount", "owner", "hardlink", "symlink", "special_file", "substitution", "permission"} else "invalid_or_error"
+                    reason = str(exc) if isinstance(exc, UnsafeStoreError) and str(exc) in {"modified", "device_changed", "volume_unverified", "git", "mount", "owner", "hardlink", "symlink", "special_file", "substitution", "permission"} else "invalid_or_error"
                     skip(reason)
         return result

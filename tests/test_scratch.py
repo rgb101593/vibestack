@@ -11,6 +11,7 @@ import vibestack as v
 import workflow as w
 import scratch
 from scratch_store import Store
+from pilot_fixture import allow, select
 
 
 class ScratchLifecycleTests(unittest.TestCase):
@@ -29,6 +30,8 @@ class ScratchLifecycleTests(unittest.TestCase):
         self.settings_patch.start()
         self.version = 0
         self.update('add', objective='Requested fix', authority='Current user request')
+        allow(self.root)
+        select(self.root)
 
     def tearDown(self):
         self.settings_patch.stop()
@@ -56,6 +59,36 @@ class ScratchLifecycleTests(unittest.TestCase):
     def confirm(self):
         self.update('scratch_confirm', outputs_durable=True, no_dependent_worker=True,
                     no_pending_publication=True, evidence=['Outputs and obligations checked'])
+
+    def test_substantial_route_prepares_and_verified_close_schedules(self):
+        result = self.update('route', route='main_decision', reason='Resolve the final choice',
+                             why_no_batch='Single operator decision')
+        path = Path(result['scratch_path'])
+        self.assertTrue(path.is_dir())
+        (path/'sample.tmp').write_text('scratch')
+        self.assertEqual(scratch.access(self.root, 'main-1', 'task1', 'run',
+                         [sys.executable, '-B', '-c', 'import tempfile,pathlib; assert pathlib.Path(tempfile.gettempdir()).resolve()==pathlib.Path.cwd()']), 0)
+        outside = self.fixture.repo / 'probe-output.tmp'
+        outside.write_text('review only')
+        self.update('document', document_id='docs', state='not_needed', evidence=['No impact'], next_action='None')
+        with Store(self.store_root).lease(scratch.namespace(self.common, 'main-1'), 'task1'):
+            with self.assertRaises(BlockingIOError):
+                self.update('state', state='done', outputs_durable=True, evidence=['Cached result'])
+        self.update('state', state='done', outputs_durable=True, evidence=['Accepted result saved'],
+                    outcome_check={'surface':'Requested fix', 'basis':'direct', 'coverage':'full',
+                                   'verdict':'yes', 'observed':'Requested fix verified'})
+        self.assertIsNotNone(self.state()['closed_at'])
+        report = w.pre_report(self.root, 'main-1', 'task1', 'done')
+        self.assertIn(str(outside.resolve()), report['outside_review_only'])
+        self.assertTrue(outside.exists())
+
+    def test_idle_review_cannot_cancel_a_task_or_expire_its_payload(self):
+        scratch.access(self.root, 'main-1', 'task1', 'allocate')
+        with patch('scratch.time.time', return_value=4000000000):
+            result = scratch.review(self.root, 'main-1', 'task1')
+        self.assertEqual(result['tasks'][0]['next'], 'review_inactive')
+        self.assertIsNone(self.state()['closed_at'])
+        self.assertEqual(w.read(self.root, 'main-1')['tasks']['task1']['state'], 'open')
 
     def test_done_then_confirm_and_reopen_disarms(self):
         path = Path(scratch.access(self.root, 'main-1', 'task1', 'allocate')['path'])
