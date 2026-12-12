@@ -173,8 +173,9 @@ def access(project, session, task_id, action, argv=None):
                 if action in ('allocate', 'keep', 'release'):
                     raise v.Conflict('Only Main manages scratch allocation and retention')
                 main_info = v.status(project, main)
-                if main_info['session']['mode'] != 'build' or not main_info['session']['scope']:
-                    raise v.Conflict('Executor scratch requires current Main build scope')
+                from recovery import worker_may_continue
+                if not worker_may_continue(main_info, ledger, task_id):
+                    raise v.Conflict('Executor scratch requires current Main build scope and packet')
             store = configured_store(common, main)
             if store is None:
                 raise v.Conflict('Scratch is not enrolled for this Main')

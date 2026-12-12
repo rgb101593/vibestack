@@ -277,7 +277,10 @@ class VibestackTests(unittest.TestCase):
         initial = Path(result['path']).read_bytes()
         self.call('record', '--input', str(path), okay=False)
         self.assertEqual(Path(result['path']).read_bytes(), initial)
-        for update in ({'run_id': '../oops'}, {'evidence': []}, {'candidate': {}}, {'recorded_at': '2026-11-10'}, {'recorded_at': 'invalid'}, {'work_style': 'unknown'}):
+        path.write_text(json.dumps(dict(data, run_id='native', continuation='persistent')))
+        saved = self.call('record', '--input', str(path))
+        self.assertEqual(json.loads(Path(saved['path']).read_text())['continuation'], 'persistent')
+        for update in ({'run_id': 'invalid', 'continuation': 'inferred'}, {'run_id': '../oops'}, {'evidence': []}, {'candidate': {}}, {'recorded_at': '2026-11-10'}, {'recorded_at': 'invalid'}, {'work_style': 'unknown'}):
             bad = dict(data, **update)
             path.write_text(json.dumps(bad))
             self.call('record', '--input', str(path), okay=False)

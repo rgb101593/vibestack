@@ -11,6 +11,7 @@ import vibestack as v
 import workflow as w
 import scratch
 from scratch_store import Store
+from pilot_fixture import allow, select
 
 
 class ScratchLifecycleTests(unittest.TestCase):
@@ -29,6 +30,8 @@ class ScratchLifecycleTests(unittest.TestCase):
         self.settings_patch.start()
         self.version = 0
         self.update('add', objective='Requested fix', authority='Current user request')
+        allow(self.root)
+        select(self.root)
 
     def tearDown(self):
         self.settings_patch.stop()

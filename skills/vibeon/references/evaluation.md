@@ -1,6 +1,8 @@
 # Pilot evaluation
 
-Two kinds of evidence are required: the project's own acceptance checks, and checks of Vibestack's behavior. Main owns the review. A worker saying "pass" is not evidence by itself.
+Compare similar ordinary and Persistent tasks by verified completion, duplicate sends, unnecessary permission prompts, corrections, elapsed time and total cost across both chats. Check whether Main stopped at the requested boundary and whether temporary files were kept, scheduled, changed or flagged for review.
+
+Two kinds of evidence are required, the project's own acceptance checks, and checks of Vibestack's behavior. Main owns the review. A worker saying "pass" is not evidence by itself.
 
 Use the installed helper's `record --project PATH --input JSON_FILE` command. Prepare a small JSON object with:
 
@@ -8,7 +10,8 @@ Use the installed helper's `record --project PATH --input JSON_FILE` command. Pr
 - `case_id`: a stable scenario ID from the pilot case list or a meaningful task ID.
 - `recorded_at`: UTC timestamp.
 - `candidate`: `vibestack_digest`, `project_revision` and `worktree`; identify a dirty candidate with a patch hash in the evidence.
-- `mode`: observed coordination mode.
+- Record the observed coordination `mode`.
+- Record native `continuation` as `ordinary`, `persistent`, `goal` or `unknown`. Check actual host evidence. A saved stop condition alone cannot prove the host mode.
 - `work_style`: `unified` for new records. Historical `project` and `errand` labels are accepted; optional for older records, which retain their original bytes.
 - `lane`: required in a multi-pair project; identify the registered pair, without treating another pair's result as its evidence.
 - `expected` and `observed`: short, factual descriptions.

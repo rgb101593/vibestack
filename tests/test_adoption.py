@@ -96,6 +96,9 @@ class AdoptionTests(unittest.TestCase):
                       'completed':[],'next_action':'Old work','evidence':[],'executor':None},0)
         w.mutate(self.root,'main-1',0,{'action':'add','task_id':'current','objective':'Current task','authority':'current user request'})
         w.mutate(self.root,'main-1',1,{'action':'route','task_id':'current','route':'executor','reason':'bounded work'})
+        from pilot_fixture import allow, select
+        allow(self.root)
+        select(self.root, 'current')
         w.mutate(self.root,'main-1',2,{'action':'assign','task_id':'current','packet_id':'p-current','worktree':self.root})
         result=a.inspect(self.root,'worker-1')
         self.assertEqual('old',result['snapshot']['state']['checkpoint']['task_id'])

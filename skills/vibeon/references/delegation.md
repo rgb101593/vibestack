@@ -2,7 +2,7 @@
 
 Use the host's existing-chat message tool for scoped work within the user's authorization. A previous explicit instruction for this same pair can cover the handoff. Selecting a model or starting planning alone grants no messaging authority.
 
-Before preparing a packet, check current steering and the originating permission for this assignment. On upgrade or resume, an earlier explicit grant for the same task and pair still covers it unless later instructions changed it. If that task-only grant has no ledger entry, verify the actual user turn and record the `dispatch_once` commitment update with its reference in `evidence`. Run `workflow.py dispatch-check --project PROJECT --session MAIN --task TASK` and follow its result.
+Save an in-progress checkpoint for the open commitment in Main’s working copy. Before preparing a packet, check current steering and the originating permission for this assignment. On upgrade or resume, an earlier explicit grant for the same task and pair still covers it unless later instructions changed it. If that task-only grant has no ledger entry, verify the actual user turn and record the `dispatch_once` commitment update with its reference in `evidence`. Run `workflow.py dispatch-check --project PROJECT --session MAIN --task TASK` and follow its result.
 
 | Result | Main's next step |
 | --- | --- |
@@ -11,9 +11,12 @@ Before preparing a packet, check current steering and the originating permission
 | `ask_for_task` | Ask for this task once. Use any explicit permission already given for this task. |
 | `reconcile_packet` | Locate the recorded packet and its native delivery or return before issuing another assignment. |
 | `respect_current_owner` | Follow the recorded owner. Route a newly authorized independent portion explicitly before preparing a packet. |
+| `reconcile_current` | Match the task, build, scope and working copy to recovery first. Respect a hold or repair limit. |
 | `resolve_scope_or_state` or `resolve_executor_setup` | Reconcile the open scope, pair or model before proceeding. |
 
-Save a durable answer with `vibestack.py dispatch-policy --project PROJECT --session MAIN --policy standing --source 'user turn reference'` or `--policy ask`. An answer that selects “ask each time” sets the future preference. If the same reply also authorizes the current batch, save `--policy ask` first, then record `dispatch_once` for that task. Otherwise wait for current-task permission. A task-only answer applies to that commitment and pair through continuation. The preference covers coordination with the named project, host and pair. Production actions, a different recipient and expanded scope each retain their own approval rules.
+Save a durable answer with `vibestack.py dispatch-policy --project PROJECT --session MAIN --policy standing --choice routine_for_pair --user-turn UUID --source 'reference to the explicit instruction'` or `--policy ask`. Use the actual user turn ID. Check the original choice yourself. The helper validates the receipt format and registered pair. A model selection, prior feedback, old free-text setting or native Persistent session cannot supply standing permission. An answer that selects “ask each time” sets the future preference. If the same reply also authorizes the current batch, save `--policy ask` first, then record `dispatch_once` for that task. Otherwise wait for current-task permission. A task-only answer applies to that commitment and pair through continuation. The preference covers coordination with the named project, host and pair. Production actions, a different recipient and expanded scope each retain their own approval rules.
+
+After `assign` and immediately before the first send, repeat the same check with `--packet PACKET_ID` for that newly prepared, confirmed unsent packet. Only the two use results allow dispatch. Check Codex availability and native authority separately. After an interruption or uncertain delivery, reconcile the existing assignment first. A new build needs fresh task-only permission where applicable. Worker assignments never inherit Main’s Persistent mode.
 
 Keep one owner per shared browser or writable resource. Give the chosen executor an entire repeatable batch and let Main independently check the return. If a side question arrives while the worker is active, answer it and resume the outstanding wait, review or delivery.
 

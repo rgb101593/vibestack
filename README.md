@@ -60,6 +60,12 @@ You choose when to start the workflow. In the Codex pilot, install the skill in 
 
 For one broken link, Main can fix it and open the destination. For a batch of changes, it can split the work with your executor and check the return. If Main says something is blocked, it must check the specific client, account or source the step requires. Codex also accepts the native `$vibeon` invocation. An existing chat with the trusted prompt hook recognizes a leading `/vibeon`.
 
+## Longer work with GPT-6.3 Astra
+
+In Codex, choose GPT-6.3 Astra for Main and select **∞**. Check that the picker says **Persistent**. Give Main one request with a clear finish line, for example `/vibeon Check all twenty help links, fix broken local targets and stop after verifying the rendered pages. Do not publish.`
+
+Already using Vibestack? On a supported client you can use `/persistent` with the request. Codex controls continuation. Vibestack remembers the task, evidence, next action, stop condition and any existing assignment. The executor stays on its selected model and gets only its bounded assignment. A pause, changed scope or required approval stops further work on the affected step. Persistent can increase usage. Use an ordinary turn for quick fixes. [Codex controls](https://learn.chatgpt.com/docs/long-running-work?surface=app) · [Recovery and limits](skills/vibeon/references/recovery.md)
+
 ## Built around existing skills
 
 Main uses the project’s own skills for debugging, design, testing and review. The trusted recovery hook brings a saved checkpoint back into the chat after a restart or context compaction. Before continuing, Main or the executor must reconcile that checkpoint with the latest user instruction, open tasks and the current assignment, then acknowledge the installed release. The field review found a worker resuming an older task, which Main caught during review.
@@ -74,7 +80,7 @@ Project-local Markdown can be verified in place. For unattended publishing, the 
 
 ## Evaluation and existing projects
 
-**Pilot status on November 25, 2026.** The November 24 field review covered five projects and six registered Main/executor pairs. Vibestack joined as the sixth project the next day. Its own evaluation covered installation and local documentation. At that check its Main was off and had no executor. All six primary installations still used the earlier pilot package. Updating an installed project to the community package takes an explicit upgrade.
+**Pilot status on November 25, 2026.** The November 24 field review covered five projects and six registered Main/executor pairs. Vibestack joined as the sixth project the next day. Its own evaluation covered installation and local documentation. At that check its Main was off and had no executor. Existing installations require an explicit upgrade. The automated tests exercise temporary projects and simulated hook events. A live Persistent run requires separate confirmation in Codex.
 
 A task has two questions at the end. Did the change work? Did the agents follow the agreed process? For substantive work, Main records the expected and observed outcome, the version checked, supporting evidence and any rework. The cost helper calculates from task charges or from usage and rates you supply. A full comparison includes Main, the executor, review and retries. The field evaluation lacked a comparable Main-only baseline and complete task costs, so live savings remain unknown. The maintainer’s weekly pilot review is scheduled separately from project installation. [Evaluation guide](skills/vibeon/references/evaluation.md)
 

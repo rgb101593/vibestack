@@ -8,6 +8,7 @@ import unittest
 import test_vibestack
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / 'skills/vibeon/scripts'))
 import activation
+from pilot_fixture import allow, select
 import recovery
 import vibestack as v
 import workflow as w
@@ -97,11 +98,13 @@ class OutcomeResumeTests(unittest.TestCase):
             self.op('add', task_id='a'+str(i), objective='Separate obligation', authority='Separate user request')
         self.op('route', route='executor', reason='Collect chart samples across sites')
         v.set_executor(self.root, 'gpt-6.1-terra', 'ultra')
+        allow(self.root)
+        select(self.root, 'chart')
         self.op('assign', packet_id='sample', worktree=self.root)
         checkpoint = dict(task_id='chart', objective='Inspect the chart', phase='waiting_executor',
                           completed=[], evidence=[], next_action='Inspect the published chart',
                           executor=dict(packet_id='sample', thread_id='worker-1', status='sent'))
-        recovery.save(self.root, 'main-1', checkpoint, 0)
+        recovery.save(self.root, 'main-1', checkpoint, 1)
         payload = dict(hook_event_name='UserPromptSubmit', prompt='What does that field mean?',
                        session_id='main-1', cwd=self.root)
 

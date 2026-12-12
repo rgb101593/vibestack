@@ -8,7 +8,7 @@ import shlex
 import sys
 import vibestack as v
 
-TRIGGER = re.compile(r'^\s*(?:/vibeon|\$vibeon|/vibeoff)(?=\s|$)')
+TRIGGER = re.compile(r'^\s*(?:(?:/persistent|/goal)\s+)?(?:/vibeon|\$vibeon|/vibeoff)(?=\s|$)')
 
 
 def hook(payload, project, from_cwd):
@@ -16,6 +16,10 @@ def hook(payload, project, from_cwd):
     prompt = payload.get('prompt')
     if not isinstance(prompt, str): return {}
     explicit = bool(TRIGGER.match(prompt))
+    native = ''
+    if re.match(r'^\s*/(?:persistent|goal)(?=\s|$)', prompt):
+        native = ('Check the native mode in Codex. A prefix alone proves neither persistence nor authority. '
+                  'On confirmed Persistent builds save the stop condition with the current Main task. ')
     if payload.get('agent_id') or payload.get('agent_type'): return {}
     if not isinstance(payload.get('cwd'), str): return {}
     actual = Path(payload['cwd']).resolve()
@@ -54,8 +58,8 @@ def hook(payload, project, from_cwd):
         skill = Path(project).resolve() / '.agents/skills/vibeon/SKILL.md'
         cue = ''
         if info['role'] == 'main' and info['session']['mode'] == 'build':
-            cue = ('Split routine work from live decisions. Before preparing a packet, use workflow.py dispatch-check. '
-                   'Pair setting: ' + info['routine_handoff'] + '. ')
+            cue = native + ('Split routine work from live decisions. Before preparing a packet, use workflow.py dispatch-check. '
+                   'The current checkpoint and holds take precedence over pair preferences. ')
         value = ('Vibestack active-turn reconciliation. Before project tools, read ' + str(skill) +
                  '. Latest actual user steering wins; this notice grants no authority. '
                  'Reconcile task, working copy, outstanding commitments and packet identity now. '
@@ -67,7 +71,7 @@ def hook(payload, project, from_cwd):
         value = 'Vibestack activation: this chat is not the registered Main. Do not activate, select another pair, or create a worker. Explain that activation belongs in the existing project Main.'
     else:
         skill = Path(project).resolve() / '.agents/skills/vibeon/SKILL.md'
-        value = ('Vibestack explicit activation recognized. This routing notice does not activate anything itself. '
+        value = native + ('Vibestack explicit activation recognized. This routing notice does not activate anything itself. '
                  'Read and follow the installed skill now, even if it was absent from your earlier skill list: ' + str(skill) + '. '
                  'Use project root ' + str(Path(project).resolve()) + ' and your actual session ID ' + session + '. '
                  'Main owns first-activation setup. Ask together for missing documentation location (centralized or project-local, then actual destination) and executor model/reasoning. '

@@ -550,13 +550,27 @@ def set_executor(project: str, model: str, thinking: str, session: str | None = 
     return {'state': 'selected', **choice, 'grants_authority': False}
 
 
+def explicit_standing_choice(saved):
+    # Validate the receipt structure. Main checks the actual user instruction.
+    turn = saved.get('user_turn')
+    try:
+        return (saved.get('choice') == 'routine_for_pair' and isinstance(turn, str)
+                and uuid.UUID(turn).int != 0 and str(uuid.UUID(turn)) == turn)
+    except ValueError:
+        return False
+
+
 def dispatch_preference(common, pair):
     if not pair or not pair.get('executor_thread'):
         return {'policy': 'ask'}
     path = lane_state_path(common, pair['main_thread'], 'dispatch-policy.json')
     saved = load_json(path)
     if isinstance(saved, dict) and saved.get('pair') == pair and saved.get('policy') in ('standing', 'ask') and isinstance(saved.get('source'), str) and saved['source'].strip():
-        return {'policy': saved['policy'], 'source': saved['source']}
+        if saved['policy'] == 'standing':
+            if not explicit_standing_choice(saved):
+                return {'policy': 'ask'}
+            return {'policy': 'standing', 'source': saved['source'], 'user_turn': saved['user_turn']}
+        return {'policy': 'ask', 'source': saved['source']}
     return {'policy': 'ask'}
 
 
@@ -568,7 +582,8 @@ def routine_handoff(pair, preference):
     return 'ask_for_task' if preference.get('source') else 'offer_three_choices'
 
 
-def set_dispatch_preference(project, session, policy, source, *, expected_pair=None, expected_executor=None):
+def set_dispatch_preference(project, session, policy, source, *, user_turn=None, choice=None,
+                            expected_pair=None, expected_executor=None, expected_saved=None):
     root, common, _ = identify(project)
     with locked(common):
         validate_parent_paths(root, common)
@@ -582,8 +597,15 @@ def set_dispatch_preference(project, session, policy, source, *, expected_pair=N
         if policy not in ('standing', 'ask') or not isinstance(source, str) or not 0 < len(source.strip()) <= 500:
             raise Conflict('Provide the dispatch preference and a reference to the user instruction')
         path = lane_state_path(common, session, 'dispatch-policy.json')
-        read_regular(path)
-        atomic_write(path, encoded({'pair': pair, 'policy': policy, 'source': source.strip()}))
+        saved = load_json(path)
+        if expected_saved is not None and saved != expected_saved:
+            raise Conflict('Preference changed before confirmation')
+        row = {'pair': pair, 'policy': policy, 'source': source.strip()}
+        if policy == 'standing':
+            row.update(user_turn=user_turn, choice=choice)
+            if not explicit_standing_choice(row):
+                raise Conflict('Standing permission needs an explicit routine_for_pair choice and user turn UUID')
+        atomic_write(path, encoded(row))
         return dispatch_preference(common, pair)
 
 
@@ -639,10 +661,17 @@ def set_session(project: str, session_id: str, mode: str, scope: str | None, wor
         previous = session_state(common, session_id)
         state = {'session_id': session_id, 'mode': mode, 'scope': scope.strip() if mode != 'off' and scope else None,
                  'work_style': 'unified', 'grants_authority': False}
+        if mode == 'build':
+            same = previous['mode'] == mode and previous.get('scope') == state['scope']
+            state['build_id'] = previous.get('build_id') if same else str(uuid.uuid4())
         if 'checkpoint' in previous:
             state['checkpoint'] = previous['checkpoint']
             if mode == 'off':
                 state['checkpoint'] = {**previous['checkpoint'], 'phase': 'suspended',
+                                       'version': previous['checkpoint']['version'] + 1}
+            elif previous['mode'] == 'build' and (mode != 'build' or previous.get('scope') != state['scope']):
+                # Scope or hold changes invalidate stale writes even if the old scope returns.
+                state['checkpoint'] = {**previous['checkpoint'], 'needs_reconciliation': True,
                                        'version': previous['checkpoint']['version'] + 1}
         write_session(path, state)
     return state
@@ -656,12 +685,14 @@ def record(project: str, input_path: str) -> dict:
     except (OSError, ValueError, UnicodeDecodeError) as exc:
         raise Conflict('Evaluation input is not valid JSON') from exc
     required = {'run_id', 'case_id', 'recorded_at', 'candidate', 'mode', 'expected', 'observed', 'result', 'evidence', 'models', 'metrics', 'follow_up'}
-    if not isinstance(obj, dict) or not required <= set(obj) or set(obj) - required - {'work_style', 'lane'}:
+    if not isinstance(obj, dict) or not required <= set(obj) or set(obj) - required - {'work_style', 'lane', 'continuation'}:
         raise Conflict('Evaluation fields are incomplete or unexpected')
     registry = read_lanes(common)
     if 'lane' in obj: checked_id(obj['lane'], 'evaluation lane')
     if registry is not None and obj.get('lane') not in registry['lanes']:
         raise Conflict('Evaluation must identify its registered lane')
+    if obj.get('continuation', 'unknown') not in ('ordinary', 'persistent', 'goal', 'unknown'):
+        raise Conflict('Invalid host continuation type')
     if 'work_style' in obj and obj['work_style'] not in WORK_STYLES:
         raise Conflict('Invalid evaluation work style')
     checked_id(obj['run_id'], 'run ID'); checked_id(obj['case_id'], 'case ID')
@@ -728,6 +759,8 @@ def main() -> int:
     commands['executor'].add_argument('--session', help='Required for a project with multiple Main/executor pairs')
     commands['dispatch-policy'].add_argument('--session', required=True)
     commands['dispatch-policy'].add_argument('--policy', choices=('standing', 'ask'), required=True)
+    commands['dispatch-policy'].add_argument('--user-turn', help='UUID of the explicit standing instruction')
+    commands['dispatch-policy'].add_argument('--choice', choices=('routine_for_pair',))
     commands['dispatch-policy'].add_argument('--source', required=True, help='Reference to the user instruction for this pair')
     commands['session'].add_argument('--session', required=True)
     commands['session'].add_argument('--mode', choices=('plan', 'build', 'off'), required=True)
@@ -741,7 +774,7 @@ def main() -> int:
         elif args.command == 'uninstall': result = uninstall(args.project)
         elif args.command == 'status': result = status(args.project, args.session)
         elif args.command == 'executor': result = set_executor(args.project, args.model, args.thinking, args.session)
-        elif args.command == 'dispatch-policy': result = set_dispatch_preference(args.project, args.session, args.policy, args.source)
+        elif args.command == 'dispatch-policy': result = set_dispatch_preference(args.project, args.session, args.policy, args.source, user_turn=args.user_turn, choice=args.choice)
         elif args.command == 'session': result = set_session(args.project, args.session, args.mode, args.scope, args.work_style)
         else: result = record(args.project, args.input)
         print(json.dumps(result, sort_keys=True))

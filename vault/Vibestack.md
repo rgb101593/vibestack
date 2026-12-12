@@ -17,6 +17,8 @@ For an authorized task, Main hands repetitive work to the selected executor and 
 
 One `/vibeon` covers small fixes and longer projects. The old `errand` and `project` spellings still work. Questions stay in planning, and a clear instruction to execute gives Main its scope. Before asking you to clear a blocker, Main checks the required client, account or source and records the result for that task.
 
+For a longer build, Main can use Codex Persistent mode with GPT-6.3 Astra. Codex controls continuation. Vibestack records one task and its stop condition. A side question resumes that task. Two failed repairs of the same finding stop further retries. A hold, changed scope or different working copy requires reconciliation before delegation. Routine permission requires a recorded user choice for that pair. The executor stays on its chosen model. [Recovery and limits](../skills/vibeon/references/recovery.md)
+
 On enrolled projects, routing substantial work prepares one temporary folder per task. A verified closeout can start seven-day retention in the same step. Main can keep the folder instead. A late change restarts the wait. Idle tasks and possible leftovers outside managed storage go to review. Old folders with uncertain volume identity stay protected. An individually approved migration keeps the files and clears any deadline. [Cleanup procedure](../skills/vibeon/references/cleanup.md)
 
 See the [setup guide](../docs/setup.md), [workflow overview](../README.md), [skill](../skills/vibeon/SKILL.md) and [release design](../docs/shareable-release.md). The project keeps accepted high-level documentation in this folder. When a change affects an instruction, review it against the running system and check the published copy.
