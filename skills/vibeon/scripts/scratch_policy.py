@@ -40,6 +40,7 @@ def visible_use(payload):
                 if name == str(payload) or name.startswith(prefix):
                     return True
     elif sys.platform.startswith('linux'):
+        visible = restricted = False
         for process in Path('/proc').iterdir():
             if not process.name.isdigit() or process.name == str(os.getpid()):
                 continue
@@ -56,10 +57,18 @@ def visible_use(payload):
                         name = os.readlink(link)
                     except FileNotFoundError:
                         continue
+                    except PermissionError:
+                        # Linux may hide an individual process link (including cwd)
+                        # from the same user. Keep checking all visible descriptors.
+                        restricted = True
+                        continue
+                    visible = True
                     if name == str(payload) or name.startswith(prefix):
                         return True
             except (FileNotFoundError, ProcessLookupError):
                 continue
+        if restricted and not visible:
+            raise OSError('Open file check unavailable')
     else:
         raise OSError('Open file check unavailable')
     return False

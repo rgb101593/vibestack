@@ -174,6 +174,21 @@ class SelectiveCleanupTest(unittest.TestCase):
                 reader.communicate(b'done\n',timeout=5)
         self.assertEqual(self.sweep(WEEK)['deleted_tasks'],1)
 
+    def test_restricted_process_link_does_not_hide_visible_reader_or_allow_blind_removal(self):
+        from unittest.mock import MagicMock
+        process = MagicMock()
+        process.name = '99999999'
+        process.stat.return_value.st_uid = os.getuid()
+        descriptors = process.__truediv__.return_value
+        descriptors.stat.return_value.st_uid = os.getuid()
+        descriptors.iterdir.return_value = [Path('/synthetic/descriptor')]
+        with patch.object(policy.sys, 'platform', 'linux'), patch.object(Path,'iterdir',return_value=[process]):
+            with patch.object(policy.os,'readlink',side_effect=[PermissionError(),str(self.module)]):
+                self.assertTrue(policy.visible_use(self.root))
+            with patch.object(policy.os,'readlink',side_effect=PermissionError()):
+                with self.assertRaises(OSError):
+                    policy.visible_use(self.root)
+
     def test_no_pruning_while_open_held_linked_or_on_replaced_area(self):
         self.assertEqual(self.sweep(4*WEEK)['deleted_files'],0)
         self.store.keep(self.ns,self.task)
