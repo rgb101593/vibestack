@@ -1,6 +1,6 @@
 # Two pairs in one project
 
-A lane is a registered Main and its dedicated executor within one code repository. The actual chat ID selects the lane. Existing projects with a single pair retain their old storage and behavior; installing this package elsewhere does not upgrade them automatically.
+A lane is a registered Main with an optional paired executor within one code repository. Fresh native workers can only read in multi-lane projects. They never inherit a lane identity or write claim. The actual chat ID selects the lane. Existing projects with a single pair retain their old storage and behavior; installing this package elsewhere does not upgrade them automatically.
 
 Always call `vibestack.py status --project CODE_ROOT --session ACTUAL_CHAT_ID`. The response supplies `lane`, `role`, `pair`, model choice and that chat's state. `lane_required` means the caller is not a registered member or omitted its identity. Use an existing Main or ask for a deliberate registration change; do not choose another pair, create a replacement or adopt a worker based on its title. A known executor stays assigned even when it is idle or unavailable.
 

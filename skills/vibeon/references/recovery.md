@@ -18,7 +18,7 @@ The helper is `scripts/recovery.py` inside the installed skill. Read `vibestack.
 
 Start with version `0` only when no checkpoint exists. Subsequent saves must use the returned version, so an outdated writer cannot overwrite newer progress. The helper supplies working-copy and revision identity. Keep lists short and link to evidence instead of embedding logs. Phases are `in_progress`, `waiting_executor`, `review`, `ready_to_report`, and `complete`. Review and completion phases require evidence references.
 
-Before dispatch, include `executor` with `packet_id`, `thread_id`, and `status` (`pending`, `sent`, `uncertain`, `running`, or `returned`). A waiting checkpoint must identify its existing assignment. After uncertain delivery, reconcile that assignment through native status before sending anything again. The checkpoint never contacts a worker itself.
+For a paired chat only, before dispatch include `executor` with `packet_id`, `thread_id`, and `status` (`pending`, `sent`, `uncertain`, `running`, or `returned`). A waiting checkpoint must identify its existing assignment. After uncertain delivery, reconcile that assignment through native status before sending anything again. The checkpoint never contacts a worker itself.
 
 Before the final answer, save `ready_to_report`, with the verified outcome and next action to report it. Keep that record through the answer. On the next turn, confirm that the actual final report was delivered before acknowledging `complete` or starting a different task. A failed/incomplete task may also need a final report; evidence must describe its real outcome rather than imply success.
 
@@ -51,3 +51,7 @@ The installed hook restores progress, not tool permissions. It explicitly gives 
 `recovery.py status --project PATH` checks local configuration ownership; it cannot establish host trust. Remove with `recovery.py remove --project PATH` before uninstalling the skill. Shared ignore rules remain until the last linked copy's owned hook is removed. Saved checkpoints and evaluation evidence are preserved.
 
 The commitment ledger supplements the single current checkpoint: replacing the checkpoint does not cancel other accepted requests. Main receives outstanding-task and documentation context. On the next authorized worker turn, the current registered packet takes precedence over a stale worker checkpoint or historical task. Reconcile it with the actual packet and current user authority before acting; if these conflict, stop and report the conflict. See [follow-through](follow-through.md).
+
+## Native jobs
+
+Use an in-progress Main checkpoint with `executor` set to null. The commitment carries [native worker identities](routing.md#fresh-workers). On `reconcile_subagents` inspect the existing launch and host records without retrying. On `check_subagents` recover the bound workers, then verify their returns. A cancelled task still needs receipts for every outstanding job. A native child does not inherit Main’s continuation mode.

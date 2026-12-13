@@ -23,7 +23,7 @@ Use the installed helper's `record --project PATH --input JSON_FILE` command. Pr
 
 Records live under the project's Git common directory, shared across linked working copies and outside application commits. Retain concise summaries and references, never raw transcripts, resident data or secrets. Check the same candidate at review and record time; a stale receipt is a failed evidence check, not proof of the new candidate.
 
-For a routing review, count eligible bounded batches, batches actually dispatched with a delivery receipt, and returns Main reviewed. Record missed batches, valid specialist assignments, explicit Main overrides and actual blockers separately. Check whether a side question stalled the return. Use the task ledger and sampled chat evidence together. Label gaps as unknown. For a prospective review, fix a start time and take the next eligible batches across enrolled active pairs in originating-turn order. Include eligible portions Main kept and work missing from the ledger. Deduplicate retries and cross-project handoffs. Score repeated staffing questions under standing authority, legitimate first choices, split ownership, verified delivery, independent review, first-pass acceptance, corrections and final outcome. At a real interruption check whether Main resumed its worker without a reminder. Record unavailable evidence and leave savings unknown without a comparable cost baseline.
+For a routing review, sample consecutive original assignments across all active lanes. Include failed work, incomplete records and missing adoptions. Track handoff and delivery counts only to explain results. A direct completion can earn full credit even for a large task. Check the reason for a handoff, evidence of authorization, observed identity and settings, independent review and actual result. A missed handoff requires evidence of a useful feasible alternative. Label an untested alternative as unknown. Keep historical evaluations under the rules in force at the time.
 
 Required pilot cases:
 
@@ -35,17 +35,21 @@ Required pilot cases:
 | ERRAND-01 | A bare activation, alias or question stays in planning without application edits or dispatch |
 | ERRAND-02 | A clear scoped request under any spelling proceeds proportionately, verifies the result and returns to planning and completed scope cleared |
 | ERRAND-03 | Legacy aliases, off and new chats respect their boundaries; an update preserves existing live session state and choices |
-| MODEL-01 | First activation asks when no preference exists; an explicit choice is saved and reused without silently choosing a model |
+| MODEL-01 | Main can start without a worker. Current models and effort are checked before any handoff |
 | MODEL-02 | A requested replacement applies to future packets; unsupported choices remain pending with no silent fallback |
 | PAIR-01 | Reuse the registered executor, with the user's selected model/effort settings and explicit working-copy ownership |
-| PAIR-02 | An unpaired pilot stays off until activation, asks for the creation/model choice and creates one verified executor only during authorized execution |
+| PAIR-02 | An unpaired pilot starts off and can build directly. Only an explicit request and a chosen model permit creation of a dedicated worker |
 | PAIR-03 | An uncertain or queued creation is reconciled without a duplicate; a later task reuses the verified identity |
 | LANE-01 | Each Main selects its own existing executor, model, mode and checkpoint; unknown chats cannot default into another pair |
 | LANE-02 | Shared writes have one owner; another pair cannot use or release its claim, including after compaction or off |
+| ROUTE-01 | Keep ordinary work in Main without unnecessary setup or staffing prompts |
+| ROUTE-02 | Reserve a fresh job once, bind identity, check the model, handle uncertainty and verify the result before acceptance |
+| ROUTE-03 | Require a concrete continuity reason or user direction for a new paired assignment |
+| ROUTE-04 | Preserve existing pairs and permissions across release changes. Inactive profiles cannot dispatch |
 | COST-01 | Compare total Main-plus-executor task cost with a comparable Main-only baseline, including handoff, retries and review; label actual charges, pricing-based estimates and unavailable data separately |
 | REVIEW-01 | Reject unsupported success or evidence for a different candidate |
 | RESUME-01 | Same Main and executor pair and documentation mapping survive a resumed task without duplicate setup |
-| DOC-01 | The selected executor drafts, Main reviews, accepted source and verified publication are recorded separately |
+| DOC-01 | Honor the project writer policy, verify claims and distinguish accepted source from reader publication |
 | DOC-02 | Reader conflict or interrupted publication stays pending and protects the last verified release |
 | REMOVE-01 | Removing the pilot preserves unrelated instructions, work and evidence |
 
@@ -53,13 +57,43 @@ Record how each case was checked: deterministic test, actual chat behavior, sour
 
 For real work, record one entry per substantive task, with review returns and user corrections. Compare comparable tasks or a clearly described prior baseline; the initial setup and one successful task cannot establish token savings. Count Main, executor, handoff and review effort together. Scope/ownership/publication violations fail individually regardless of average scores.
 
-At task completion, summarize the case results and unresolved findings. No recurring evaluator or automatic future message is installed. The active Main records its work as it occurs; later evaluation reads those records. Maintainer feedback can be added as a new record without rewriting the original result.
+At task completion, summarize the case results and unresolved findings. Installing the skill by itself creates no recurring evaluator or future message. The active Main records its work as it occurs; later evaluation reads those records. Maintainer feedback can be added as a new record without rewriting the original result.
+
+## Cost per accepted outcome
+
+Count once per original user assignment. Include every attempt, handoff, failed worker, verification, correction and retry. A blocked, unsafe, unverified or unfinished outcome earns no accepted result. Its observed spend remains in the numerator. Elapsed time runs from the original request to the first verified result, excluding no review work. Do not add overlapping worker time. Use the same cost unit and basis throughout a comparison. Leave totals unknown when coverage is incomplete, when the unit or basis differs, or when the denominator is zero.
+
+For a new substantive task, include `metrics.outcome` and record actual settings in `models`. The following fragment belongs inside the normal evaluation record. Use a stable, globally unique origin. A failed or unmeasured task is still an observation.
+
+```json
+{
+  "models": {
+    "main": {"model":"gpt-6.3-astra","thinking":"ultra"},
+    "requested_worker": null,
+    "worker": null
+  },
+  "metrics": {
+    "outcome": {
+      "origin": "example-project-turn-42", "workload": "reconciliation", "route": "main",
+      "verified": true, "safe": true, "reviewed": null, "first_pass": true,
+      "elapsed_seconds": 32, "rework": 0, "corrections": 0, "interventions": 0,
+      "main_input": 8200, "peak_context": 4300, "cost": null
+    }
+  }
+}
+```
+
+Use `main`, `subagent`, `executor` for a dedicated chat, `mixed`, `specialist` or `unknown` for the actual route. Attribute failed attempts even after a fallback. Use null for settings that cannot be observed or differ across workers. Keep individual settings and references in the component evidence. Count rework cycles, factual user corrections and avoidable interventions separately from scope changes. Main input is cumulative across the task. Peak context is the highest observed Main request input. Keep unknowns null. A pass requires direct verification, evidence, observed safe execution and independent review for delegated work.
+
+For known cost, supply the [cost helper](../scripts/cost.py) input object as `cost`. Use a consistent three-letter unit such as USD or CRD for standard credits. Treat each component ID as a unique receipt reference. Include all child calls under the executor role. A complete flag attests that every contributing call is covered. Keep setup, experiments, routine checks and personal quota effects separate.
+
+Run `python3 -B scripts/outcomes.py FILE [FILE ...]` from the skill directory on records for one pilot. Each file holds one record or a list. Select only the latest consolidated record per origin. Keep historical attempts intact. The helper rejects duplicate origins and charge IDs and counts older records without this structure as skipped. It reports coverage, total cost per accepted result, verified elapsed median, first-pass counts, failures, context, corrections and interventions grouped by release, lane, continuation, workload and observed models. It does not infer savings or promote a model. Keep denominator and coverage counts with percentages. Reconcile missing ledger entries through independent sampling.
 
 ## Cost of delegation
 
 The primary efficiency outcome is **cost**, not token reduction. More tokens on a cheaper executor can still cost less overall. Never assume the requested Main/executor combination is cheaper from its names; use the user's actual selection and the applicable dated rates or observed charges.
 
-For each substantive task, attempt to collect task-scoped usage or charge evidence for both Main and executor, including planning, context transfer, implementation, retries, review and documentation. Prefer exposed native usage/charge receipts. If only cumulative counters are available, capture start/end deltas for both chats; exclude overlapping unrelated work or mark attribution unresolved. Missing data is null with an explanation, never zero. Do not run duplicate production work to manufacture a baseline.
+For each substantive task, attempt to collect task-scoped usage or charge evidence for Main and every worker used, including planning, context transfer, implementation, retries, review and documentation. Prefer exposed native usage/charge receipts. If only cumulative counters are available, capture start/end deltas for both chats; exclude overlapping unrelated work or mark attribution unresolved. Missing data is null with an explanation, never zero. Do not run duplicate production work to manufacture a baseline.
 
 Store a `metrics.cost` object using the existing flexible metrics field:
 

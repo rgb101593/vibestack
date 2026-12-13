@@ -637,6 +637,7 @@ def status(project: str, session_id: str | None) -> dict:
             'lanes': list(registry['lanes']) if registry else [],
             'installed': integrity == 'valid', 'integrity': integrity,
             'executor': executor_settings(common, session_id), 'dispatch_preference': preference,
+            'execution_default': 'main', 'executor_optional': True,
             'routine_handoff': routine_handoff(pair, preference),
             'documentation': docs_ref(root, common), 'session': session,
             'grants_authority': False}
@@ -717,6 +718,12 @@ def record(project: str, input_path: str) -> dict:
         raise Conflict('Models and metrics must be structured')
     if obj['follow_up'] is not None and not isinstance(obj['follow_up'], (str, dict)):
         raise Conflict('Invalid follow-up')
+    if 'outcome' in obj['metrics']:
+        import outcomes
+        try:
+            outcomes.validate(obj)
+        except outcomes.v.Conflict as exc:
+            raise Conflict(str(exc)) from exc
     content = encoded(obj)
     if len(content) > 64_000:
         raise Conflict('Evaluation is too large')

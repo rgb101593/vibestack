@@ -2,7 +2,7 @@
 
 Vibestack is being adapted for use on any coding-agent platform. The shared workflow defines who owns a task, how to delegate it and what evidence is needed to close it. An integration supplies the host-specific way to start the workflow, give work to an executor and recover a saved task. Where the host lacks a capability, document the manual step or mark it unavailable.
 
-A builder gives Main a specific outcome. Main can keep a small task or hand a defined piece of work to a second agent, then checks the result. Each project chooses its executor, issue tracker, documentation source, reader destination and release rules. An update is complete when the instructions readers see agree with the operating evidence.
+A builder gives Main a specific outcome. Main executes by default and checks the result. An independent batch can go to a fresh worker. A continuing assignment can reuse a paired chat. Model choices live in [reviewed profiles](../skills/vibeon/references/routing.md). Each project chooses its executor, issue tracker, documentation source, reader destination and release rules. An update is complete when the instructions readers see agree with the operating evidence.
 
 ## What ships today
 

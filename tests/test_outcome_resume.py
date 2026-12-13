@@ -96,7 +96,7 @@ class OutcomeResumeTests(unittest.TestCase):
         self.start()
         for i in range(9):
             self.op('add', task_id='a'+str(i), objective='Separate obligation', authority='Separate user request')
-        self.op('route', route='executor', reason='Collect chart samples across sites')
+        self.op('route', route='executor',benefit='shared_state',evidence=['Prior fixture run in paired chat'], reason='Collect chart samples across sites')
         v.set_executor(self.root, 'gpt-6.1-terra', 'ultra')
         allow(self.root)
         select(self.root, 'chart')

@@ -47,18 +47,16 @@ Before completion or cancellation, keep managed scratch explicitly or verify dur
 ## Route before substantial execution
 
 ```json
-{"action":"route","task_id":"heading-fix","route":"executor","reason":"Bounded implementation and verification with substantial file inspection"}
+{"action":"route","task_id":"heading-fix","route":"main","reason":"One edit and a direct reader check"}
 ```
 
-Default suitable substantial implementation, file inspection, testing, repetitive changes and documentation drafting to the user's selected executor. Terra is the recommended execution role only when selected; do not override a different model. Main resolves consequential ambiguity and owns acceptance. Main must record an exception before keeping substantial work: `main_tiny` (handoff overhead exceeds the work), `main_decision` (unresolved consequential judgment), or `main_unavailable` (executor unavailable, busy, missing authorization or unresolved setup). Reasons must explain the actual task, not generic convenience. For a new `main_tiny` route, give `"targets": 1` and identify the single change and immediate check in the reason. Count the records, sites or cases the operator must handle individually. One mechanical command can still be a single step. A small first example can establish the rule. Classify the remaining batch separately, including repeated targets, source comparisons and test matrices. After Main resolves a decision, reassess and delegate the execution portion. Use `specialist` when project instructions designate another owner, or `user_directed` for an explicit instruction to have Main execute. Both routes take an evidence reference to the ownership instruction. For a specialist, record the actual return in `owner_receipt` and Main’s independent verification in the completion evidence. For mixed requests, track each substantive portion under its actual owner. An executor route needs a reviewed packet before completion. An undelivered route is still open. If the owner genuinely changes, record the reason and reconcile any in-flight assignment first.
+Use [the routing guide](routing.md) for the current model policy, native work and continuity exceptions. `main` is valid at any size. The optional `main_tiny` shortcut skips automatic scratch allocation and requires one target. Older `main_decision` and `main_unavailable` routes keep their existing validation. A specialist or user-directed route requires evidence of that instruction. A specialist also needs an owner receipt at closeout. Respect authorization, scope, designated owners and project release gates throughout.
 
-For mixed work, set `route` to `executor` and name `executor_batch` and `main_keeps` together. For example, the worker can test restart behavior and duplicate suppression in an isolated fixture while Main handles the live settings and verifies the result. For a new `main_decision`, give `why_no_batch` describing what prevents an independent portion now. For `main_unavailable`, supply the current `barrier` (`busy`, `access`, `setup`, or `authority`) and its `evidence`. Another task’s expired permission does not establish a busy worker. Recheck the outstanding portion when the barrier clears.
-
-Routing does not dispatch anything. Existing user authority, selected model, availability, lane write claim, worktree ownership and release gates still apply. Do not wake unrelated workers or fabricate model choices to satisfy the default.
+For a paired chat record `route: executor` with a specific reason, a continuity benefit and evidence. Supply both `executor_batch` and `main_keeps` when splitting work. Resolve outstanding native or paired work before changing owners. Recording a route cannot send a message or establish permission.
 
 ## Bind and verify assignments
 
-Before sending, record build scope and an executor route, then:
+Before sending to a paired chat, record build scope and an executor route. Run the [permission check](delegation.md), then bind the assignment.
 
 ```json
 {"action":"assign","task_id":"heading-fix","packet_id":"heading-fix-1","worktree":"/absolute/project-copy"}
@@ -95,7 +93,7 @@ For multiple independently affected sources or workbooks, use a separate commitm
 Acceptance for this recovery category must also include `source_canaries` from actual read-only checks, with one positive planned allow and one historical mismatch held without effects. Use consistent normalized, non-sensitive aliases (lowercase letters, digits, underscores or hyphens) for `expected_source`, `stored_parent` and `current_parent`; identify the underlying observations in the `source_history` evidence. For example:
 
 ```json
-"source_canaries":[{"expected_source":"inbox","stored_parent":"inbox","current_parent":"inbox","disposition":"allow","side_effects":false},{"expected_source":"inbox","stored_parent":"archive","current_parent":"archive","disposition":"hold","side_effects":false}]
+{"source_canaries":[{"expected_source":"inbox","stored_parent":"inbox","current_parent":"inbox","disposition":"allow","side_effects":false},{"expected_source":"inbox","stored_parent":"archive","current_parent":"archive","disposition":"hold","side_effects":false}]}
 ```
 
 `allow` is a read-only planned disposition, not an instruction to act. Both parents must match the authorized source: matching each other in an archive folder is still a mismatch. Missing canaries, a currently allowed mismatch, or any current canary side effect blocks completion and widening. If an earlier canary allowed a mismatch or recorded effects, retain that history and provide `remediation_evidence` in a later acceptance record, along with fresh passing canaries. Independently inspect the remediation and fresh observations; a reference alone does not prove either. A changed scope requires a separately authorized commitment. Older evidence without canaries remains readable but cannot satisfy this gate. These records are assertions, so inspect their actual evidence.

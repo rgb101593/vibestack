@@ -159,7 +159,7 @@ class ScratchLifecycleTests(unittest.TestCase):
     def test_cancelled_worker_stays_visible_until_verified_stop(self):
         import recovery
         scratch.access(self.root, 'main-1', 'task1', 'allocate')
-        self.update('route', route='executor', reason='Verify the fixture')
+        self.update('route', route='executor',benefit='shared_state',evidence=['Prior fixture run in paired chat'], reason='Verify the fixture')
         v.set_executor(self.root, 'test-model', 'high')
         self.update('assign', packet_id='job', worktree=self.root)
         self.update('packet_state', packet_id='job', state='running', evidence=['Native dispatch'])
@@ -187,7 +187,7 @@ class ScratchLifecycleTests(unittest.TestCase):
     def test_executor_only_assigned_packet_and_main_scope(self):
         with self.assertRaises(v.Conflict): scratch.access(self.root, 'worker-1', 'task1', 'run', ['true'])
         scratch.access(self.root, 'main-1', 'task1', 'allocate')
-        self.update('route', route='executor', reason='Bounded execution')
+        self.update('route', route='executor',benefit='shared_state',evidence=['Prior fixture run in paired chat'], reason='Bounded execution')
         v.set_executor(self.root, 'gpt-6.1-terra', 'ultra')
         self.update('assign', packet_id='packet1', worktree=self.root)
         with self.assertRaises(v.Conflict): scratch.access(self.root, 'worker-1', 'task1', 'run', ['true'])

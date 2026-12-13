@@ -58,7 +58,7 @@ def hook(payload, project, from_cwd):
         skill = Path(project).resolve() / '.agents/skills/vibeon/SKILL.md'
         cue = ''
         if info['role'] == 'main' and info['session']['mode'] == 'build':
-            cue = native + ('Split routine work from live decisions. Before preparing a packet, use workflow.py dispatch-check. '
+            cue = native + ('Main executes by default. Check routing.json for an exact model match before any fresh worker. Keep paired chats for continuity or explicit direction. Use workflow.py dispatch-check before a paired packet. '
                    'The current checkpoint and holds take precedence over pair preferences. '
                    'Use managed scratch for temporary work and check cleanup at verified closeout. ')
         value = ('Vibestack active-turn reconciliation. Before project tools, read ' + str(skill) +
@@ -75,7 +75,7 @@ def hook(payload, project, from_cwd):
         value = native + ('Vibestack explicit activation recognized. This routing notice does not activate anything itself. '
                  'Read and follow the installed skill now, even if it was absent from your earlier skill list: ' + str(skill) + '. '
                  'Use project root ' + str(Path(project).resolve()) + ' and your actual session ID ' + session + '. '
-                 'Main owns first-activation setup. Ask together for missing documentation location (centralized or project-local, then actual destination) and executor model/reasoning. '
+                 'Main owns first-activation setup. Ask only for missing documentation location (centralized or project-local, then actual destination). Main executes by default. Worker setup is optional. '
                  'Reuse saved choices; never select defaults or create a worker during bare activation. '
                  'Use one workflow for /vibeon and its errand and project aliases. Bare activation or a question plans. '
                  'A clear instruction to execute permits only its stated scope. Retain unfinished work. /vibeoff stops new workflow work. '

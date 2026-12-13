@@ -31,7 +31,7 @@ class PersistentTests(unittest.TestCase):
     def setup_build(self):
         v.set_session(self.root, 'main-1', 'build', 'Compare fixture')
         self.op('add', objective='Compare requested rows', authority='User instruction')
-        self.op('route', route='executor', reason='Run offline fixture checks')
+        self.op('route', route='executor',benefit='shared_state',evidence=['Prior fixture run in paired chat'], reason='Run offline fixture checks')
         select(self.root, stop_when='All rows match and the summary opens')
 
     def check(self, packet=None):
