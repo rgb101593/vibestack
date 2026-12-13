@@ -2,7 +2,7 @@
 
 Use the project's existing documentation mapping and release process. Read only relevant changed pages and keep source, merged, deployed and observed states distinct. Do not create another vault, replace the established queue or apply personal-project rules to company records.
 
-Assign drafting to the selected executor and review independently in Main. The project chooses its documentation tools, accepted source and reader destination. The authoring role has no reserved application or vendor-specific session. When the accepted and reader files are the same, verify them in place against the accepted revision.
+Honor the project's writer requirements. Otherwise Main writes short updates directly and uses [routing](routing.md) for larger drafts. Main checks claims against independent evidence. The project chooses its documentation tools, accepted source and reader destination. The authoring role has no reserved application or vendor-specific session. When the accepted and reader files are the same, verify them in place against the accepted revision.
 
 Follow the documentation process the project already uses. Record the affected pages and the operating evidence. Draft only the sections that changed. Main checks the meaning against that evidence and approves the exact revision. Follow the existing release rules, then open each affected reader page and check the changed instruction. An interrupted publication or an edit by a reader stays pending until reconciled.
 
@@ -21,6 +21,6 @@ After Main resolves the documentation destination during activation, create a `n
 
 For centralized documentation, resolve the project's catalogue entry, reuse an existing page when appropriate, and draft the missing page plus necessary catalogue/navigation/evidence entries in an isolated documentation working copy. For project-local documentation, create the chosen structured index and concise high-level page in its selected repository. Do not create another central vault or assume a sync destination.
 
-Use the selected executor to draft from the compact project brief: purpose, actual status, main components, source repository, documentation location, release boundaries and next steps. Label planned/unverified capabilities honestly. Main independently reviews and validates, then follows existing merge and publication rules. If executor use is unavailable, record `main_unavailable` and either author the bounded draft in Main within authority or retain a concrete blocker.
+Draft from the compact project brief covering purpose, status, components, repository, reader location, release boundaries and next steps. Identify planned or unverified capabilities. Main verifies the claims and follows the established merge and publication rules. If a required writer is unavailable, retain the request with its next action.
 
 Track creation and later updates through [the commitment ledger](follow-through.md#documentation-is-an-obligation). A queued request alone cannot close the task. Reconcile pending current-task documentation at closeout and on resume; this does not authorize processing an unrelated historical backlog.

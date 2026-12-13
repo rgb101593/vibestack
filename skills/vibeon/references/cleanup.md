@@ -1,6 +1,6 @@
 # Automatic cleanup for task files
 
-Use one private scratch directory for expendable work on a task during authorized work. Main and the registered executor share it. Store permanent scripts in the repository, deliverables at their agreed destination and publication or rollback evidence in its existing durable location.
+Use one private scratch directory for expendable work on a task during authorized work. Main and the registered paired executor share it. Fresh native workers return findings in memory or make only their assigned durable edits. Main runs any temporary commands through its own lease. Never impersonate Main or give a native worker a paired identity. Store permanent scripts in the repository, deliverables at their agreed destination and publication or rollback evidence in its existing durable location.
 
 ## During work
 

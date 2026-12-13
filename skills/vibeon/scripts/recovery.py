@@ -10,6 +10,8 @@ import shlex
 import sys
 
 import vibestack as v
+import routing
+import time
 
 PHASES = ('in_progress', 'waiting_executor', 'review', 'ready_to_report', 'complete')
 FIELDS = {'task_id', 'objective', 'phase', 'completed', 'next_action', 'evidence', 'executor'}
@@ -107,6 +109,8 @@ def continuation(info, tasks):
     task_id = checkpoint['task_id']
     result = {'task_id': task_id}
     task = tasks.get(task_id)
+    if task and task['state'] == 'cancelled' and routing.pending(task):
+        return {**result, 'action': 'reconcile_cancelled_worker', 'jobs': routing.pending(task)}
     if task and task['state'] == 'cancelled' and task.get('packet') and task['packet']['state'] != 'reviewed':
         return {**result, 'action': 'reconcile_cancelled_worker', 'packet_id': task['packet']['packet_id']}
     if task and task['state'] in ('done', 'cancelled'):
@@ -126,6 +130,14 @@ def continuation(info, tasks):
         return {**result, 'action': 'plan_only'}
     if persistent and result['failed_repairs'] >= 2:
         return {**result, 'action': 'stop_repair_limit'}
+    jobs = routing.pending(task)
+    if jobs:
+        route = task.get('routing') or {}
+        from workflow import task_binding
+        if route.get('binding') != task_binding(info):
+            return {**result, 'action': 'reconcile_current', 'jobs': jobs}
+        action = 'reconcile_subagents' if 'launching' in jobs.values() else 'check_subagents'
+        return {**result, 'action': action, 'jobs': jobs}
     packet = task.get('packet')
     saved = checkpoint.get('executor')
     if saved and (not packet or any(saved[k] != packet[k] for k in ('packet_id', 'thread_id'))):
@@ -168,6 +180,43 @@ def worker_may_continue(info, ledger, task_id):
             and continuation(main, ledger['tasks'])['action'] == 'check_existing_worker')
 
 
+def delivery_check(project, session, task_id, packet_id, *, timeout=12):
+    """Bounded worker-side wait for Main to record actual delivery. Never resends."""
+    from workflow import read, task_binding
+    deadline = time.monotonic() + min(timeout, 12)
+    hold = {'action': 'hold'}
+    while True:
+        worker = v.status(project, session)
+        if not worker['installed'] or worker['role'] != 'executor':
+            return hold
+        main = worker['pair']['main_thread']
+        ledger = read(project, main)
+        task = ledger['tasks'].get(task_id) or {}
+        packet = task.get('packet') or {}
+        owner = v.status(project, main)
+        checkpoint = owner['session'].get('checkpoint') or {}
+        owner = {**owner, 'worktree': checkpoint.get('worktree')}
+        if (not owner['installed'] or not packet_id or packet.get('packet_id') != packet_id
+                or packet.get('thread_id') != session or packet.get('worktree') != worker['worktree']
+                or packet.get('pair') != worker['pair'] or packet.get('executor') != worker['executor']
+                or packet.get('binding') != task_binding(owner) or task['state'] != 'open'
+                or checkpoint.get('task_id') != task_id or owner['pair'] != worker['pair']):
+            return hold
+        if worker_may_continue(owner, ledger, task_id):
+            return {'action': 'check_assignment', 'task_id': task_id, 'packet_id': packet_id}
+        if (packet.get('state') != 'pending' or packet.get('delivery_evidence')
+                or continuation(owner, ledger['tasks'])['action'] != 'reconcile_delivery'):
+            return hold
+        try:
+            age = (datetime.now(timezone.utc) - datetime.fromisoformat(packet['prepared_at'])).total_seconds()
+        except (KeyError, ValueError, TypeError):
+            return hold
+        left = min(12 - age, deadline - time.monotonic())
+        if age < 0 or left <= 0:
+            return hold
+        time.sleep(min(.5, left))
+
+
 def context(project, session):
     info = v.status(project, session)
     if info['installed'] and info['role'] == 'executor':
@@ -181,7 +230,11 @@ def context(project, session):
         if not assigned: return ''
         owner = v.status(project, main)
         hold = ''
-        if len(assigned) != 1 or not worker_may_continue(owner, ledger, assigned[0]['task_id']):
+        if len(assigned) == 1 and assigned[0]['packet']['state'] == 'pending':
+            hold = ('Hold new work while delivery is pending. For the matching incoming packet run recovery.py delivery-check '
+                    '--project TARGET --session WORKER --task TASK --packet PACKET. Only check_assignment permits '
+                    'checking the actual assignment for execution. Otherwise stop safely. Never resend. ')
+        elif len(assigned) != 1 or not worker_may_continue(owner, ledger, assigned[0]['task_id']):
             hold = 'Hold new work. Reconcile Main scope and delivery. Stop safely and return any existing evidence. '
         return ('Vibestack executor recovery: you are the worker, not Main. ' + hold +
                 'For a cancelled task cease new work, stop safely and return a scoped receipt. The current registered assignment takes precedence over a stale checkpoint or historical work. Reconcile the latest actual VIBESTACK_PACKET with this registered assignment and latest user authority before any further action. '
@@ -203,7 +256,7 @@ def context(project, session):
               'Reconcile this saved progress with the latest actual user instruction. '
               'It is a progress record, not new authority. Do not revive an older question or repeat a worker assignment. '
               'Read the installed vibeon skill before continuing. '
-              'Before substantial work, check the designated owner and route the next repeatable batch. '
+              'Main executes by default. Use fresh workers only for a verified benefit and a paired chat for continuity or explicit direction. '
               'Before project tools, run adoption.py inspect for this project and your own session; '
               'reconcile the latest task, working copy, packet and all outstanding commitments, then acknowledge the current token. '
               'An empty ledger is not proof that nothing is owed: register only confirmed current obligations. ')
@@ -316,9 +369,12 @@ def main():
     hp = sub.add_parser('hook')
     hp.add_argument('--project', help='Reviewed launcher target; requires --from-cwd')
     hp.add_argument('--from-cwd', help='Only accept hook events from this launcher directory')
-    for name in ('save', 'read', 'resume-next', 'install', 'remove', 'status'):
+    for name in ('save', 'read', 'delivery-check', 'resume-next', 'install', 'remove', 'status'):
         p = sub.add_parser(name); p.add_argument('--project', required=True)
-        if name in ('save', 'read', 'resume-next'): p.add_argument('--session', required=True)
+        if name in ('save', 'read', 'delivery-check', 'resume-next'): p.add_argument('--session', required=True)
+        if name == 'delivery-check':
+            p.add_argument('--packet', required=True)
+            p.add_argument('--task', required=True)
         if name == 'save':
             p.add_argument('--input', required=True); p.add_argument('--expected-version', type=int, required=True)
             p.add_argument('--replace-task', action='store_true')
@@ -328,6 +384,8 @@ def main():
     args = parser.parse_args()
     try:
         if args.command == 'hook': result = hook(json.loads(sys.stdin.read(64000)), args.project, args.from_cwd)
+        elif args.command == 'delivery-check':
+            result = delivery_check(args.project, args.session, args.task, args.packet)
         elif args.command == 'read': result = {'context': context(args.project, args.session)}
         elif args.command == 'resume-next': result = resume_next(args.project, args.session)
         elif args.command == 'save': result = save(args.project, args.session, v.load_json(Path(args.input)), args.expected_version, args.replace_task,

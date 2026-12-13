@@ -95,7 +95,7 @@ class AdoptionTests(unittest.TestCase):
         recovery.save(self.root,'worker-1',{'task_id':'old','objective':'Old task','phase':'in_progress',
                       'completed':[],'next_action':'Old work','evidence':[],'executor':None},0)
         w.mutate(self.root,'main-1',0,{'action':'add','task_id':'current','objective':'Current task','authority':'current user request'})
-        w.mutate(self.root,'main-1',1,{'action':'route','task_id':'current','route':'executor','reason':'bounded work'})
+        w.mutate(self.root,'main-1',1,{'action':'route','task_id':'current','route':'executor','benefit':'shared_state','evidence':['Prior fixture run in paired chat'],'reason':'bounded work'})
         from pilot_fixture import allow, select
         allow(self.root)
         select(self.root, 'current')

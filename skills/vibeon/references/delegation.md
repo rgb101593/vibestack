@@ -1,4 +1,6 @@
-# A bounded assignment
+# A bounded assignment for a paired chat
+
+Apply this contract only after [routing](routing.md) selects a persistent pair. Fresh subagents use a separate native lifecycle. A standing grant answers whether a message is authorized, never whether sending it is useful.
 
 Use the host's existing-chat message tool for scoped work within the user's authorization. A previous explicit instruction for this same pair can cover the handoff. Selecting a model or starting planning alone grants no messaging authority.
 
@@ -38,6 +40,8 @@ Include these facts, omitting irrelevant detail:
 | Return | Files/diff, tested candidate, commands or observations and results, limitations and next action |
 
 Main must verify candidate and ownership before dispatch. The executor repeats that check before editing. An unexpected revision or overlapping work requires reconciliation rather than continuing from a chat's default folder. Do not send full transcripts, credentials or raw production records.
+
+A worker can see a pending packet before Main has recorded native delivery. From the target copy, use `recovery.py delivery-check --project TARGET --session WORKER --task TASK --packet PACKET` for that exact identity. This waits at most 12 seconds for a fresh pending packet. A hold, uncertain delivery, missing evidence, identity change or expired wait never allows a start. Only `check_assignment` permits checking the actual instructions, candidate, ownership and latest authority for work. Never resend on timeout.
 
 Prefer a final reply in the existing executor chat and read it through the native tools. A reply sent to Main is appropriate only when the established user authorization covers that direction. Use `wait_threads` with the returned cursor and a bounded wait, rather than polling full chat histories. A queued message is not a completed task.
 

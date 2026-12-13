@@ -2,7 +2,7 @@
 
 Enrollment can record `executor_thread: null`. That means no executor exists, not a broken installation. Keep the workflow off at installation. Reuse a valid documentation mapping; ask for its location only when it is unresolved.
 
-On activation, ask for the model and effort with an explicit request to create the project's dedicated executor when execution starts, as described in the skill. A bare `/vibeon` remains planning. Provision when the authorized task needs delegation, or on the first build if the user explicitly requested that timing. A small fix can stay in Main. An earlier instruction not to pre-create a worker during installation does not permit creating one then. A continuing prohibition on creation must be respected.
+A dedicated chat is optional. Main can work immediately within scope. Ask about creating a chat only when the user wants a dedicated worker or the assignment needs continuity and lacks a pairing. Confirm both the request for a new chat and the chosen model and effort. A bare activation, a model preference or an existing grant for another recipient never permits creation. Respect an instruction to defer or avoid it. For a fresh worker use [native routing](routing.md#fresh-workers) instead.
 
 ## Create once, through the native host
 

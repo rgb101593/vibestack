@@ -1,0 +1,13 @@
+{
+  "version": 1,
+  "profiles": [
+    {
+      "id": "2026-12-astra-terra",
+      "status": "active",
+      "main": {"model": "gpt-6.3-astra", "thinking": "ultra"},
+      "worker": {"model": "gpt-6.1-terra", "thinking": "ultra"},
+      "benefits": ["batch", "context", "parallel"],
+      "benchmark": "references/routing.md#december-2026-pilot"
+    }
+  ]
+}

@@ -77,8 +77,8 @@ class WorkflowTests(unittest.TestCase):
             route('main_unavailable', barrier='authority', evidence=['Unrelated former task'])
         route('main_unavailable', barrier='busy', evidence=['Worker has the first packet'])
         with self.assertRaises(v.Conflict):
-            route('executor', executor_batch='Fixture tests')
-        ledger = route('executor', executor_batch='Fixture tests', main_keeps='Approve live change')
+            route('executor', benefit='shared_state', evidence=['Prior fixture run in paired chat'], executor_batch='Fixture tests')
+        ledger = route('executor', benefit='shared_state', evidence=['Prior fixture run in paired chat'], executor_batch='Fixture tests', main_keeps='Approve live change')
         self.assertEqual(ledger['tasks']['mixed']['routing']['main_keeps'], 'Approve live change')
         self.assertEqual(ledger['tasks']['mixed']['history'][-2]['barrier'], 'busy')
         with self.assertRaisesRegex(v.Conflict, 'must be reconciled'):
@@ -90,7 +90,7 @@ class WorkflowTests(unittest.TestCase):
         v.set_executor(self.root, 'fixture-model', 'high')
         v.set_session(self.root, 'main-1', 'build', 'Check both stages')
         def split(batch):
-            self.update('route', route='executor', reason='Offline checks before approval',
+            self.update('route', route='executor',benefit='shared_state',evidence=['Prior fixture run in paired chat'], reason='Offline checks before approval',
                         executor_batch=batch, main_keeps='Live approval and independent review')
         allow(self.root)
         select(self.root)
@@ -117,7 +117,7 @@ class WorkflowTests(unittest.TestCase):
     def test_executor_route_requires_delivery_and_specialist_requires_a_return(self):
         self.add()
         self.update('document', document_id='help', state='not_needed', evidence=['No procedure change'], next_action='None')
-        self.update('route', route='executor', reason='Repeat one correction over six fixtures')
+        self.update('route', route='executor',benefit='shared_state',evidence=['Prior fixture run in paired chat'], reason='Repeat one correction over six fixtures')
         with self.assertRaisesRegex(v.Conflict, 'no reviewed assignment'):
             self.update('state', state='done', evidence=['Intent to delegate'])
         with self.assertRaisesRegex(v.Conflict, 'designated owner'):
@@ -149,7 +149,7 @@ class WorkflowTests(unittest.TestCase):
         return [{'expected_source':'inbox','stored_parent':'inbox','current_parent':'inbox','disposition':'allow','side_effects':False},
                 {'expected_source':'inbox','stored_parent':'archive','current_parent':'archive','disposition':'hold','side_effects':False}]
     def assign(self):
-        self.add();self.update('route',route='executor',reason='Bounded implementation with substantial file inspection')
+        self.add();self.update('route',route='executor',benefit='shared_state',evidence=['Prior fixture run in paired chat'],reason='Bounded implementation with substantial file inspection')
         v.set_executor(self.root,'gpt-6.1-terra','ultra');v.set_session(self.root,'main-1','build','Fix heading')
         allow(self.root)
         select(self.root)
@@ -178,7 +178,7 @@ class WorkflowTests(unittest.TestCase):
         with self.assertRaises(v.Conflict):self.update('assign',packet_id='packet2',worktree=self.root)
         w.mutate(self.root,'main-1',self.version,{'action':'add','task_id':'task2','objective':'Next task','authority':'user turn2'})
         self.version+=1
-        w.mutate(self.root,'main-1',self.version,{'action':'route','task_id':'task2','route':'executor','reason':'bounded'})
+        w.mutate(self.root,'main-1',self.version,{'action':'route','task_id':'task2','route':'executor','benefit':'shared_state','evidence':['Prior fixture run in paired chat'],'reason':'bounded'})
         self.version+=1
         with self.assertRaises(v.Conflict):w.mutate(self.root,'main-1',self.version,{'action':'assign','task_id':'task2','packet_id':'packet2','worktree':self.root})
     def test_legacy_return_can_record_delivery_without_losing_return(self):
