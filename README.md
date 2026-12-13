@@ -1,100 +1,157 @@
 # Vibestack
 
-**Vibestack is a portable development workflow that takes a request from a plan to a checked result, with one coding agent responsible for the outcome.** That agent, called **Main**, can hand a well-defined task to an executor you choose. Main reviews the work, checks what actually reaches users and keeps the project’s documentation current.
+**A development workflow for people who build software with coding agents.** Give one agent the outcome you want. It keeps track of the work, chooses when to bring in help, checks what actually reached the user and updates the instructions people rely on.
 
-It’s built for people who ship software with coding agents. You describe the outcome and how you’ll know it works. Main keeps track of the decisions, the evidence and the loose ends you’d otherwise find next week.
+[Set up the Codex pilot](docs/setup.md) · [Read the skill](skills/vibeon/SKILL.md) · [Explore the workflow](vault/Vibestack.md) · [Run the tests](#verify-the-installation)
 
-**Available for Codex.** We’re adapting Vibestack for use on any coding-agent platform. Codex is the first implemented integration. This edition includes its skill, Python helpers, optional hooks and tests. [Set up the Codex pilot](docs/setup.md) · [Codex skill](skills/vibeon/SKILL.md) · [Cross-platform design](docs/shareable-release.md)
+You ask for a CSV export of the filtered table. The agent builds it. The tests pass. You click **Download** and get every row in the database.
 
-## Try a small fix
+Vibestack makes that last click part of the job.
 
-[Set up the Codex pilot](docs/setup.md) in a throwaway project that has one broken local help link, then send `$vibeon Fix the broken help link and check that it opens.` in your registered Main chat. You should get back a short report naming the file it changed, the corrected link target, and a check showing the help page now opens without an error.
+The agent you talk to is called **Main**. For the export, Main should open the page, apply a filter, download the file and compare it with the visible rows. If Main can only check a local build, you should know exactly which build passed and what still needs checking in production.
 
-## Why Vibestack
+## Try it on one small fix
 
-Coding agents are quick to produce changes. Someone still has to decide the scope, notice when a test passed for the wrong reason, remember that the help page describes last month’s behavior and check what actually shipped. Vibestack gives that work a home in the chat where you requested the change.
+Vibestack ships as a **Codex skill**, Python helpers and optional project hooks. Start with a disposable Git project that has a broken local link. Follow the [setup guide](docs/setup.md) to register your existing Main chat, then send this in that chat.
 
-For a broken link, that can be as simple as fixing it and opening the destination. For a feature like CSV export, you might ask Main to plan the change, delegate the implementation, compare the download with the on-screen rows, and update the help page. If the code is merged and deployment is still waiting for approval, that’s what the completion report should say.
+```text
+$vibeon Fix the broken help link on the settings page.
+Open the destination and check that it shows the right article.
+```
 
-## The workflow
+A useful reply names the link, where it goes now and what Main saw when it opened the page. A one-line fix can stay in that single conversation.
+
+| In your registered Main chat | What happens |
+| --- | --- |
+| `$vibeon` or `/vibeon` | Start planning. A question or idea stays in planning. |
+| `/vibeon Fix the export and compare it with the filtered table` | Authorize that bounded change and its checks. |
+| `/vibeon build <task>` | Give an explicit build instruction. |
+| `/vibeon errand` or `/vibeon project` | Older spellings for the same workflow. Both accept a task. |
+| `/vibeoff` | Stop new workflow work. Main accounts for anything already running. |
+
+`$vibeon` is the native Codex skill invocation. The optional trusted prompt hook recognizes a leading `/vibeon` in chat text, including in an existing chat. Installation leaves the workflow off. On first use, Main asks where documentation belongs if the project has no mapping. A second chat is optional.
+
+## What happens between the request and “done”?
 
 ```mermaid
 flowchart TD
-    R["State the outcome and how to check it"] --> P["Plan or investigate in Main"]
-    P --> A{"Has the user authorized the work?"}
-    A -->|Still planning| F["Return findings or a proposed plan"]
-    A -->|Yes| W{"Who should do the work?"}
-    W -->|Small change or judgment call| M["Main works directly"]
-    W -->|Bounded and checkable| E["Executor carries out the assignment"]
-    M --> V["Main checks the change and the evidence"]
-    E --> V
-    V -->|Needs another pass| W
-    V -->|Accepted| C["Check release and docs, then report what is done or pending"]
+    A["Describe the outcome"] --> B["Main checks scope, existing work and project rules"]
+    B --> C{"Authorized to build?"}
+    C -->|Planning| D["Return findings or a proposal"]
+    C -->|Yes| E{"Who should do the work?"}
+    E -->|Default| F["Main works directly"]
+    E -->|Independent batch| G["Fresh subagent"]
+    E -->|Continuity| H["Existing paired worker"]
+    F --> I["Main checks the result the user asked for"]
+    G --> I
+    H --> I
+    I -->|Needs work| J["Repair within scope or explain a verified blocker"]
+    I -->|Verified| K["Check release, documentation and cleanup"]
+    K --> L["Report what shipped and what remains open"]
 ```
 
-For a substantive bug in a GitHub project, Main uses the project’s GitHub tools to link the issue, fix and acceptance checks. The helpers record the evidence and can check the issue state before closeout. The project’s CI and deployment approvals still apply. For a scheduled job, passing tests, deploying the fix and observing the first successful run are three different facts. Main reports which ones it has verified. [Task closeout](skills/vibeon/references/follow-through.md) · [GitHub issues and delivery](skills/vibeon/references/github-delivery.md)
+- **Before changing anything**, Main checks the current working copy, open commitments, relevant documentation and project-specific instructions. Your existing debugging, design, testing and release procedures still apply.
+- **When a side question comes up**, Main answers it and continues the original task unless you changed direction or asked to pause.
+- **When something looks blocked**, Main checks the specific account, client or resource the task requires. If the check is inconclusive, the report says so.
+- **Before reporting success**, Main checks the requested outcome. A merged fix, a deployed fix and the first successful scheduled run are three separate facts.
 
-## Main and executor
+For substantive bugs in a GitHub project, Main links the issue, fix and acceptance evidence. The project's CI checks and deployment approvals stay in place. [Task closeout](skills/vibeon/references/follow-through.md) · [Issues and delivery](skills/vibeon/references/github-delivery.md)
 
-| Responsibility | Main, the chat you work with | Executor, the second chat you choose |
+## When is a second agent worth it?
+
+Giving a small job to a second agent can take longer than doing it. Main still has to explain the work, wait for a result and check the answer. **Main handles ordinary development by default**, including substantial work when keeping it together is more efficient.
+
+| Route | Good fit | What Main checks |
 | --- | --- | --- |
-| Decisions | Owns the scope and plan. Brings consequential choices to you. | Flags anything that changes the agreed approach. |
-| Execution | Handles small fixes directly and assigns work with a clear boundary. | Implements a scoped change, investigates a file set, runs checks or drafts docs. |
-| Verification | Inspects the actual change, test output and user-visible result. | Returns the work, the checks it ran and any limitations. |
-| Completion | Reports what shipped, what was documented and what’s still open. | Hands back the result and identifies unfinished work. |
+| Main alone | A focused fix, a decision, a short guide or a batch one script can handle | The changed behavior and user-facing result |
+| Fresh subagent | A large independent comparison, a noisy log review or parallel read-only checks | Scope, model, worker identity, returned work and the acceptance check |
+| Paired executor | A sequence of jobs that reuse working state, a restart-sensitive task or your explicit request | The existing chat, permission, delivery receipt, current assignment and result |
 
-Main sends repeatable batches, tests and docs drafting to your selected executor. When a specialist is designated, that specialist owns their part. Main keeps one-step fixes and independently reviews delegated work. At the first handoff you can allow routine work for that project and pair, approve just the current task, or ask Main to check each time. With standing permission, Main can send isolated tests or a factual draft straight to the executor while keeping the live change and final review.
+A designated project specialist keeps ownership of their part. Parallel reads need separate scopes and a stable source. One owner controls each shared writable resource.
 
-In the Codex pilot, you choose the executor’s model and reasoning level. Main reuses the registered chat across tasks. If a project needs one, Main can create it through the host on an authorized build after you request it and choose the model. The setup helper records the attempt and checks the returned identity. If a project has multiple pairs, each keeps its own task state and coordinates writes to overlapping files. [Delegation](skills/vibeon/references/delegation.md) · [Multiple pairs](skills/vibeon/references/multiple-pairs.md)
+A fresh worker gets a bounded assignment without inheriting the whole conversation. A paired worker keeps its existing chat and selected settings. You can authorize routine work for that pair, approve just one assignment or choose to be asked each time. Standing permission stays with the named pair. Creating a dedicated chat requires an explicit request and a model choice.
 
-## Explicit activation
+The helpers track assignments. Main uses the host’s tools to start or contact workers when authorized. If delivery is uncertain, Main reconciles the existing assignment before sending anything else.
 
-You choose when to start the workflow. In the Codex pilot, install the skill in the project you want to try, then use the commands below in its registered Main chat. It starts off. On first activation, Main reuses existing choices and asks about any missing documentation location, executor model or reasoning level. [Codex setup and removal](docs/setup.md)
+[How routing works](skills/vibeon/references/routing.md) · [Paired delivery](skills/vibeon/references/delegation.md) · [Multiple teams in one repository](skills/vibeon/references/multiple-pairs.md)
 
-| In your Main chat | What happens |
-| --- | --- |
-| `/vibeon` followed by an idea or question | Start planning or investigating. |
-| `/vibeon <clear change>` or `/vibeon build <task>` | Carry out the scoped work and check the result. |
-| `/vibeon errand` or `/vibeon project` | Older spellings for the same workflow. Add a request or use them alone to plan. |
-| `/vibeoff` | End activation and stop new delegation. Main accounts for work already in flight. |
+## Models change. How does Vibestack keep up?
 
-For one broken link, Main can fix it and open the destination. For a batch of changes, it can split the work with your executor and check the return. If Main says something is blocked, it must check the specific client, account or source the step requires. Codex also accepts the native `$vibeon` invocation. An existing chat with the trusted prompt hook recognizes a leading `/vibeon`.
+The current [routing profile](skills/vibeon/routing.json) pairs **Astra 6.3 Ultra** as Main with **Terra 6.1 Ultra** for a suitable fresh assignment. You choose Main in the host. The profile checks for an exact match and never switches your model. A project can use a different Main and keep working directly.
 
-## Longer work with GPT-6.3 Astra
+We tried three identical tasks with Main alone, a fresh worker and a separate worker chat. All nine final results passed. Main alone had the lowest total estimated cost and shortest combined time. The fresh worker saved a little on record reconciliation and finished the code fix faster. That small test informed the default. It leaves plenty to learn about long-running, related tasks.
 
-In Codex, choose GPT-6.3 Astra for Main and select **∞**. Check that the picker says **Persistent**. Give Main one request with a clear finish line, for example `/vibeon Check all twenty help links, fix broken local targets and stop after verifying the rendered pages. Do not publish.`
+A new model can enter as a **candidate** for a particular kind of work. Benchmark it on the same inputs, include review and retries, then activate the profile only where the results justify it. A candidate cannot take live work automatically. Existing paired model choices survive an upgrade.
 
-Already using Vibestack? On a supported client you can use `/persistent` with the request. Codex controls continuation. Vibestack remembers the task, evidence, next action, stop condition and any existing assignment. The executor stays on its selected model and gets only its bounded assignment. A pause, changed scope or required approval stops further work on the affected step. Persistent can increase usage. Use an ordinary turn for quick fixes. [Codex controls](https://learn.chatgpt.com/docs/long-running-work?surface=app) · [Recovery and limits](skills/vibeon/references/recovery.md)
+[Benchmark method and profile changes](skills/vibeon/references/routing.md#changing-the-model-mix)
 
-## Built around existing skills
+## Picking up where you left off
 
-Main uses the project’s own skills for debugging, design, testing and review. The trusted recovery hook brings a saved checkpoint back into the chat after a restart or context compaction. Before continuing, Main or the executor must reconcile that checkpoint with the latest user instruction, open tasks and the current assignment, then acknowledge the installed release. The field review found a worker resuming an older task, which Main caught during review.
+For longer work, Main keeps a compact checkpoint with the task, completed steps, evidence, outstanding assignments and next action. The trusted recovery hook can restore that context after compaction or a restart. Main checks it against the latest instruction before continuing. A worker's old reply cannot stand in for the current result.
 
-## What gets cleaned up?
+On a supported Codex client, you can use native Persistent mode for a longer build. Give Main an explicit stopping point.
 
-On an enrolled Mac, Main and the executor share one task folder. Once Main verifies the result and closes the task, Vibestack can clear recognized compiler modules immediately. A daily job removes supported temporary scripts, logs and screenshots after seven days. Reports in the copies folder need a matching saved file and a separate seven-day wait. The job checks the match again before removal.
+```text
+/vibeon Check all twenty help links. Fix broken local targets.
+Stop after verifying the rendered pages. Leave publication to me.
+```
 
-Originals, unclassified files, earlier unsorted folders and explicit holds stay protected. A late edit restarts the wait. No chat needs to stay open. The cleaner leaves chat history and files outside managed storage alone. [Recovery](skills/vibeon/references/recovery.md) · [Cleanup rules and preview](skills/vibeon/references/cleanup.md)
+Codex controls continuation. Vibestack records the stop condition, respects holds and approvals, and stops automatic repair after two unsuccessful returns for the same finding. Workers receive only their assignments. [Recovery and limits](skills/vibeon/references/recovery.md)
 
 ## Documentation that follows the work
 
-Each project can keep its living documentation in the repository or in a central workspace it already uses. Vibestack keeps its own [project notes](vault/INDEX.md) in this repository. When behavior changes, Main identifies the affected instructions, the selected executor drafts from the evidence, and Main checks the meaning against the actual result.
+Keep living documentation in the project or in a shared workspace. Markdown in an Obsidian vault is one option. Vibestack’s own [project notes](vault/INDEX.md) live here in the repository.
 
-Project-local Markdown can be verified in place. For unattended publishing, the adapter in this repo takes an accepted Git-backed documentation package and delivers it to a configured Dropbox reader folder. Main queues a reviewed release. A separately configured worker verifies the published bytes, and Main checks the changed instructions in the reader copy. Other destinations follow the project’s own publication process. A new business rule, conflicting evidence or an access change stays pending for a decision. [Documentation workflow](skills/vibeon/references/documentation.md) · [Optional publisher](skills/vibeon/references/publishing.md)
+Main follows your project's writer and review rules. It can draft a short update directly or assign a larger batch. Main checks each changed claim against current evidence and checks what the reader can actually see. A guide waiting for upload remains pending.
 
-## Evaluation and existing projects
+The optional publisher can deliver an accepted Git-backed documentation package to a configured Dropbox folder while chats are idle. It verifies the files after delivery. Main checks the meaning of the changed instructions in the reader copy. Other destinations use the project's own process.
 
-**Pilot status on November 25, 2026.** The November 24 field review covered five projects and six registered Main/executor pairs. Vibestack joined as the sixth project the next day. Its own evaluation covered installation and local documentation. At that check its Main was off and had no executor. Existing installations require an explicit upgrade. The automated tests exercise temporary projects and simulated hook events. A live Persistent run requires separate confirmation in Codex.
+[Documentation workflow](skills/vibeon/references/documentation.md) · [Optional publisher](skills/vibeon/references/publishing.md)
 
-A task has two questions at the end. Did the change work? Did the agents follow the agreed process? For substantive work, Main records the expected and observed outcome, the version checked, supporting evidence and any rework. The cost helper calculates from task charges or from usage and rates you supply. A full comparison includes Main, the executor, review and retries. The field evaluation lacked a comparable Main-only baseline and complete task costs, so live savings remain unknown. The maintainer’s weekly pilot review is scheduled separately from project installation. [Evaluation guide](skills/vibeon/references/evaluation.md)
+## Where do all those temporary files go?
 
-To try Vibestack on an existing project, keep its current skills and release rules, reuse an established executor if you have one, and start with a small fix you can verify yourself. Then try a longer task, resume it in the same chat and check whether Main can tell you exactly where it left off. [Adoption and continuity](skills/vibeon/references/adoption.md)
+On an enrolled Mac, disposable work goes into a managed task folder. Main checks that useful outputs are saved and no worker or publication still needs the files.
+
+| File type | Cleanup rule |
+| --- | --- |
+| Recognized compiler modules | Eligible immediately at verified closeout |
+| Disposable scripts, logs and screenshots | Eligible after seven days |
+| Report copies | Require a verified durable match, a separate seven-day wait and another match at removal |
+| Originals, backups, unclassified files and explicit holds | Protected |
+
+A late edit restarts the wait. The optional daily cleanup job runs without opening a chat. Files outside managed storage can appear in a preview, but the cleaner leaves them alone. [Cleanup, retention and preview](skills/vibeon/references/cleanup.md)
+
+## How we measure success
+
+The question is how much work it took to produce a result you could use. A high handoff count earns no points.
+
+For substantive tasks, Main records the expected and observed result, evidence and model settings. The [outcome evaluator](skills/vibeon/scripts/outcomes.py) groups comparable assignments and reports first-pass quality, verified completion, elapsed time, rework, user interventions and Main's context usage.
+
+**Cost per accepted outcome** includes failed attempts, handoffs, worker calls, Main review and repairs. The [cost helper](skills/vibeon/scripts/cost.py) uses supplied charges or usage and dated rates. Missing coverage stays visible. The package does not collect your bill or install a recurring review.
+
+[Evaluation guide and record format](skills/vibeon/references/evaluation.md)
+
+## Verify the installation
+
+From the Vibestack checkout, run the isolated tests with Python 3.9 or later on macOS or Linux.
+
+```sh
+python3 -B -m unittest discover -s tests
+```
+
+The suite uses disposable projects and simulated host events. To check a real installation, run the small help-link task above and inspect the result. For an existing pilot, upgrade each enrolled working copy from the reviewed checkout.
+
+```sh
+python3 -B skills/vibeon/scripts/vibestack.py upgrade --project /path/to/project
+```
+
+An upgrade preserves the registered chats, preferences and task records. Each active chat reconciles the new release on its next applicable turn.
 
 ## Platform support
 
-The cross-platform design keeps the same responsibilities for planning, delegation, review and closeout. Each project chooses its models, repository, CI, issue tracker and documentation tools. What varies is how you start the workflow, hand off work and recover context. An integration can use native commands, chat creation and checkpoint hooks where the host provides them. Otherwise those steps need a manual handoff or an explicit note that the capability is unavailable.
+**Codex is the first working integration.** The workflow is designed around responsibilities that travel across coding agents. Each integration needs its own way to handle activation, model selection, delegation and recovery. Claude Code and other hosts are planned. The optional macOS cleanup service and Dropbox publisher have separate setup steps.
 
-Claude Code and other coding-agent platforms are targets for this work. Codex is the only native integration shipped today. You can run its isolated suite from the repository root with `python3 -B -m unittest discover -s tests`. [Release design and acceptance criteria](docs/shareable-release.md)
+[Setup and removal](docs/setup.md) · [Cross-platform design](docs/shareable-release.md) · [Project notes](vault/INDEX.md)
 
 ## Influences
 
