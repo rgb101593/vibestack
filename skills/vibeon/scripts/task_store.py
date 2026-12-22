@@ -16,7 +16,9 @@ def validate_task(key, row):
     v.checked_id(key, 'task ID')
     if (not isinstance(row, dict) or row.get('state') not in ('open','blocked','done','cancelled')
             or not isinstance(row.get('objective'), str) or not isinstance(row.get('documents'), dict)
-            or not isinstance(row.get('history'), list) or 'packet' not in row):
+            or not isinstance(row.get('history'), list) or 'packet' not in row or 'routing' not in row
+            or any(not isinstance(doc, dict) or 'state' not in doc for doc in row['documents'].values())
+            or (row['packet'] is not None and (not isinstance(row['packet'], dict) or 'state' not in row['packet']))):
         raise v.Conflict('Invalid task record: ' + key)
 
 

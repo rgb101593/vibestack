@@ -12,6 +12,7 @@ import vibestack as v
 import routing
 import task_store
 import verification
+import workflow_health as health
 from scratch_store import UnsafeStoreError
 
 TASK_STATES = ('open', 'blocked', 'done', 'cancelled')
@@ -193,8 +194,12 @@ def dispatch_decision(common, info, tasks, task_id, packet_id=None):
 def dispatch_check(project, session, task_id, packet_id=None):
     _, common, _ = v.identify(project)
     with v.locked(common):
-        _, _, _, info = location(project, session)
-        return dispatch_decision(common, info, read(project, session, active=True, include=task_id)['tasks'], task_id, packet_id)
+        _, _, path, info = location(project, session)
+        ledger = task_store.load(path, active=True, include=task_id)
+        decision = dispatch_decision(common, info, ledger['tasks'], task_id, packet_id)
+        if decision['next'] in ('use_standing', 'use_task_permission'):
+            health.require(info, path, ledger, task_id)
+        return decision
 
 
 def candidate(project):
@@ -213,12 +218,26 @@ def mutate(project,session,expected,operation):
     root,common,path,info=location(project,session)
     with v.locked(common):
         info = v.status(project, session)
+        if not info['installed'] or info['role'] != 'main':
+            raise v.Conflict('Reconcile the Main installation before changing commitments')
         if not isinstance(operation,dict): raise v.Conflict('Operation must be an object')
         task_id=v.checked_id(operation.get('task_id'),'task ID')
-        ledger=task_store.load(path, active=operation.get('action') != 'worker_bound', include=task_id)
+        with health.guard_registration(info, path, operation, loading=True):
+            ledger=task_store.load(path, active=operation.get('action') != 'worker_bound', include=task_id)
         if type(expected) is not int or ledger['version']!=expected: raise v.Conflict('Commitments changed; read and reconcile first')
         kind=operation.get('action')
         tasks=ledger['tasks'];task=tasks.get(task_id)
+        if kind in ('route','assign','worker_launch'):
+            stopped = info['session']['mode'] == 'off' and 'session_id' in info['session']
+            if stopped or info['session'].get('checkpoint', {}).get('phase') == 'suspended':
+                raise v.Conflict('Reconcile the suspended task and current authority first')
+            if info['session']['mode'] == 'build':
+                if operation.get('access', 'read') not in ('read','edit'):
+                    raise v.Conflict('Specify read or edit access')
+                edit = operation.get('access') == 'edit'
+                if info['lanes'] and kind == 'route' and operation.get('route') in ('main','main_tiny'):
+                    edit = operation.get('access', 'edit') == 'edit'
+                health.require(info, path, ledger, task_id, write=kind != 'assign' and edit)
         prior_closed_confirmation=bool(task and task['state'] in ('done','cancelled') and task.get('scratch_confirmation'))
         evidence=operation.get('evidence',[])
         if not isinstance(evidence,list) or len(evidence)>12: raise v.Conflict('Invalid evidence')
@@ -380,8 +399,12 @@ def mutate(project,session,expected,operation):
                 raise v.Conflict('Assignment withheld: ' + decision['next'])
             target=operation.get('worktree');target_root,target_common,_=v.identify(text(target))
             if target_common!=common: raise v.Conflict('Packet worktree must belong to this project')
+            access = operation.get('access', 'edit')
+            if access not in ('read','edit'):
+                raise v.Conflict('Specify read or edit access')
+            health.worker(info, target, task_id, write=access == 'edit')
             task.pop('outcome_check', None)
-            task['packet']={'packet_id':v.checked_id(operation.get('packet_id'),'packet ID'),'thread_id':info['pair']['executor_thread'],
+            task['packet']={'access':access,'packet_id':v.checked_id(operation.get('packet_id'),'packet ID'),'thread_id':info['pair']['executor_thread'],
                             'worktree':str(target_root),'base_revision':v.git(target_root,'rev-parse','HEAD'),
                             'state':'pending','candidate':None,
                             'binding':task_binding(info), 'pair':info['pair'], 'executor':info['executor']}
@@ -493,7 +516,10 @@ def mutate(project,session,expected,operation):
         if (kind in ('route', 'assign') and info['session']['mode'] == 'build'
                 and task['state'] == 'open' and task['routing']['route'] != 'main_tiny'):
             directory = scratch.prepare(common, session, task_id)
-        task_store.commit(path, ledger, task_id)
+        with health.guard_registration(info, path, operation):
+            if kind == 'add' and info['session']['mode'] == 'build':
+                health.release(info)
+            task_store.commit(path, ledger, task_id)
         if directory is not None:
             return {**ledger, 'scratch_path': str(directory)}
         if task is not None and task['state'] in ('done','cancelled') and task.get('scratch_confirmation'):
@@ -599,7 +625,8 @@ def issue_observation(url):
 
 
 def pre_report(project,session,task_id,claim=None):
-    ledger=read(project,session); task=ledger['tasks'].get(task_id)
+    _, _, path, info = location(project,session)
+    ledger=task_store.load(path); task=ledger['tasks'].get(task_id)
     if not task: raise v.Conflict('Unknown commitment')
     issue=task.get('issue'); observed=issue_observation(issue['url']) if issue else None
     mismatch=bool(issue and observed and observed['state']!='unknown' and
@@ -624,6 +651,11 @@ def pre_report(project,session,task_id,claim=None):
             status = 'verified' if check['verdict'] == 'yes' else 'negative'
         except v.Conflict:
             status = 'partial'
+    checkpoint = info['session'].get('checkpoint', {})
+    if checkpoint.get('task_id') == task_id and (checkpoint.get('phase') == 'suspended' or checkpoint.get('needs_reconciliation')):
+        status = 'held'
+        if claim:
+            raise v.Conflict('Reconcile the user hold or changed scope before reporting')
     if claim == 'blocked':
         if task['state'] != 'blocked' or (task.get('blocker_check') or {}).get('task_id') != task_id:
             raise v.Conflict('Verify the current blocker on this task before asking the user to intervene')
@@ -644,6 +676,9 @@ def pre_report(project,session,task_id,claim=None):
         root, common, _ = v.identify(project)
         if scratch.configured_store(common, session):
             outside = scratch.outside_candidates(root, task_id, task['started_at'])
+    if claim and (task_store.index(path)['version'] != ledger['version']
+                  or v.session_state(path.parents[2],session) != info['session']):
+        raise v.Conflict('Commitment or scope changed during verification. Recheck the current result')
     return {'version':ledger['version'],'task_id':task_id,'recorded_issue':issue,'observed_issue':observed,'issue_mismatch':mismatch,
             'outside_review_only': outside,
             'report_status':status, 'requirements':task.get('requirements', {}),
@@ -654,12 +689,19 @@ def pre_report(project,session,task_id,claim=None):
 
 
 def main():
-    p=argparse.ArgumentParser(description=__doc__);p.add_argument('action',choices=('read','summary','update','verify-return','candidate','guard-widen','pre-report','dispatch-check'))
+    p=argparse.ArgumentParser(description=__doc__);p.add_argument('action',choices=('health','read','summary','update','verify-return','candidate','guard-widen','pre-report','dispatch-check'))
     p.add_argument('--project',required=True);p.add_argument('--session');p.add_argument('--input');p.add_argument('--expected-version',type=int);p.add_argument('--task')
+    p.add_argument('--release', help='Expected installed package digest for the health check')
+    p.add_argument('--probe', action='store_true', help='Test a disposable write in coordination storage')
+    p.add_argument('--write', action='store_true', help='Check edit access and applicable lane ownership')
     p.add_argument('--packet', help='Recheck only this just-prepared packet immediately before first send')
     p.add_argument('--claim', choices=('yes', 'done', 'blocked'), help='Verify the claim for this task')
     a=p.parse_args()
     try:
+        if a.action=='health':
+            out = health.health(a.project,a.session,a.task,expected=a.release,probe=a.probe,write=a.write)
+            print(json.dumps(out))
+            return 0 if out['status']=='ready' else 1
         if a.action=='candidate':out=candidate(a.project)
         elif a.action=='read':
             out=read(a.project,a.session,active=bool(a.task),include=a.task)
@@ -670,7 +712,11 @@ def main():
         elif a.action=='dispatch-check':out=dispatch_check(a.project,a.session,a.task,a.packet)
         elif a.action=='pre-report':out=pre_report(a.project,a.session,a.task,a.claim)
         elif a.action=='verify-return':out=verify_return(a.project,a.session,a.task,a.expected_version,v.load_json(Path(a.input)))
-        else:out=mutate(a.project,a.session,a.expected_version,v.load_json(Path(a.input)))
+        else:
+            operation = v.load_json(Path(a.input))
+            out=mutate(a.project,a.session,a.expected_version,operation)
+            key = operation['task_id']
+            out['tasks'] = {key: out['tasks'][key]}
         print(json.dumps(out));return 0
     except (v.Conflict,OSError,ValueError,TypeError,KeyError,UnsafeStoreError) as exc:print(json.dumps({'error':str(exc)}),file=sys.stderr);return 1
 

@@ -104,6 +104,9 @@ def continuation(info, tasks):
     checkpoint = state.get('checkpoint')
     if state['mode'] == 'off' or info['role'] != 'main':
         return {'action': 'none'}
+    failure = state.get('registration_failure')
+    if failure and failure['task_id'] not in tasks:
+        return {'action': 'recover_registration', 'task_id': failure['task_id']}
     if not checkpoint or checkpoint.get('phase') == 'suspended':
         return {'action': 'reconcile_current' if state['mode'] == 'build' else 'none'}
     task_id = checkpoint['task_id']
@@ -162,6 +165,10 @@ def resume_next(project, session):
     info = v.status(project, session)
     if not info['installed'] or info['role'] != 'main' or info['session']['mode'] == 'off':
         return {'action': 'none'}
+    import workflow_health
+    check = workflow_health.health(project, session)
+    if check['status'] == 'hold':
+        return {'action': 'health_hold', 'reason': check['holds'][0]}
     return continuation(info, read(project, session, active=True)['tasks'])
 
 
@@ -174,6 +181,11 @@ def worker_may_continue(info, ledger, task_id):
     state = info['session']
     checkpoint = state.get('checkpoint') or {}
     if state['mode'] != 'build' or checkpoint.get('task_id') != task_id:
+        return False
+    import workflow_health
+    try:
+        workflow_health.worker(info, packet['worktree'], task_id, write=packet.get('access','edit') == 'edit')
+    except workflow_health.ERRORS:
         return False
     main = {**info, 'worktree': checkpoint['worktree']}
     return (packet.get('binding') == task_binding(main) and packet.get('pair') == info['pair']
@@ -245,11 +257,24 @@ def context(project, session):
     if not info['installed'] or info['integrity'] != 'valid' or info['session']['mode'] == 'off' or info['pairing_state'] == 'lane_required':
         return ''
     state = info['session']; task = state.get('checkpoint')
-    from workflow import read, pending_summary
-    ledger = read(project, session, active=True) if info['role'] == 'main' else None
+    from workflow import location, pending_summary, task_store
+    notice = ''
+    ledger = None
+    if info['role'] == 'main':
+        import workflow_health as health
+        try:
+            _, _, path, _ = location(project, session)
+            ledger = task_store.load(path, active=True, include=(task or {}).get('task_id'))
+            check = health.inspect(info, path, ledger)
+            if check['holds']:
+                return 'Vibestack health hold. ' + check['holds'][0] + '. Read the saved registration_failure and reconcile first. Do not execute or dispatch.'
+            if check['notices']:
+                notice = 'Vibestack health. ' + ' '.join(check['notices'])[:225] + '. '
+        except health.ERRORS as exc:
+            return 'Vibestack health hold. Reconcile before execution or dispatch. ' + str(exc)[:250]
     commitments = pending_summary(ledger) if ledger else None
     next_step = continuation(info, ledger['tasks']) if ledger else {'action': 'none'}
-    prefix = ('Vibestack recovery: ' + json.dumps(next_step, ensure_ascii=True) + '. '
+    prefix = notice + ('Vibestack recovery: ' + json.dumps(next_step, ensure_ascii=True) + '. '
               'Answer side questions in a progress update, then take the authorized next step in this turn. '
               'Explicit holds, replacement work and current authority take precedence. '
               'Before saying yes or done, verify the requested result on its actual surface. '
