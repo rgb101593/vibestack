@@ -111,7 +111,7 @@ class WorkflowTests(unittest.TestCase):
         self.assertEqual(ledger['tasks']['task1']['routing']['packet_id'], 'second')
 
     def heading_check(self):
-        return {'surface': 'Fix requested heading', 'basis': 'direct', 'coverage': 'full',
+        return {'surface': 'Fix requested heading', 'readback': {'surface': 'Fix requested heading', 'source': 'Main fixture view'}, 'basis': 'direct', 'coverage': 'full',
                 'verdict': 'yes', 'observed': 'The requested heading appears in the rendered fixture'}
 
     def test_executor_route_requires_delivery_and_specialist_requires_a_return(self):
@@ -227,9 +227,15 @@ class WorkflowTests(unittest.TestCase):
         with self.assertRaises(v.Conflict):w.guard_widen(self.root,'main-1','task1')
         with self.assertRaises(v.Conflict):self.update('acceptance',mode='scheduled',category='weekly_gl',checks=checks,intended_week=old,workbook_week=old)
         self.update('acceptance',mode='scheduled',category='weekly_gl',checks=checks,intended_week=intended,workbook_week=intended)
+        with self.assertRaises(v.Conflict):w.guard_widen(self.root,'main-1','task1')
+        facts = dict(destination='Weekly folder', format='xlsx', delivery_date='2026-11-30')
+        self.update('requirements', requirements=facts, evidence=['Scheduled request'])
+        check = self.heading_check()
+        check['readback']['facts'] = facts
+        self.update('outcome', outcome_check=check, evidence=['Reader file inspection'])
         self.assertTrue(w.guard_widen(self.root,'main-1','task1')['eligible'])
         self.assertEqual(3,len(w.read(self.root,'main-1')['tasks']['task1']['acceptance_history']))
-        self.update('state',state='done',outcome_check=self.heading_check(), evidence=['actual outcome reviewed'])
+        self.update('state',state='done',evidence=['actual outcome reviewed'])
 
     def test_acceptance_scope_cannot_remove_guards(self):
         self.add()

@@ -95,7 +95,7 @@ class LifecycleTests(unittest.TestCase):
 
     def close(self):
         self.op('document', document_id='guide', state='not_needed', next_action='None')
-        return self.op('state', state='done', outcome_check=dict(surface='Reconcile', basis='direct',
+        return self.op('state', state='done', outcome_check=dict(surface='Reconcile', basis='direct', readback=dict(surface='Reconcile', source='Fixture reader'),
                        observed='Every row matched', coverage='full', verdict='yes'))
 
     def test_main_no_worker_setup_or_exception(self):

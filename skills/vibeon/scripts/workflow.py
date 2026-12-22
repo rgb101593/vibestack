@@ -11,6 +11,7 @@ import sys
 import vibestack as v
 import routing
 import task_store
+import verification
 from scratch_store import UnsafeStoreError
 
 TASK_STATES = ('open', 'blocked', 'done', 'cancelled')
@@ -45,11 +46,16 @@ def record_outcome(task, check, evidence):
            'verdict': verdict, 'evidence': evidence, 'at': datetime.now(timezone.utc).isoformat()}
     if verdict == 'no' and coverage != 'full':
         row['counterexample'] = check['counterexample']
-    task['outcome_check'] = row
+    task['outcome_check'] = verification.compare(task, check, row)
 
 
 def require_outcome(task, claim):
-    verdict = (task.get('outcome_check') or {}).get('verdict')
+    check = task.get('outcome_check') or {}
+    verdict = check.get('verdict')
+    if task['state'] == 'blocked':
+        raise v.Conflict('Reconcile the current blocker and reopen before claiming success')
+    if verdict in ('yes', 'no') and (verification.gaps(task, check) or not check.get('evidence')):
+        raise v.Conflict('Recheck the requested result with a direct Main readback')
     if task['state'] == 'cancelled' or (verdict != 'yes' and not (
             claim == 'done' and task.get('request_kind') == 'assess' and verdict == 'no')):
         raise v.Conflict('The requested outcome has no supporting direct verdict for this claim')
@@ -227,9 +233,19 @@ def mutate(project,session,expected,operation):
                             'outcome_surface':text(operation.get('outcome_surface', objective)), 'request_kind':request_kind,
                             'state':'open','evidence':evidence,'routing':None,'packet':None,'documents':{},'history':[],
                             'business_outcome':operation.get('business_outcome',False)}
+            if 'requirements' in operation:
+                tasks[task_id]['requirements'] = verification.validate_facts(operation['requirements'], expected=True)
             if 'blocker_surface' in operation:
                 tasks[task_id]['blocker_surface'] = text(operation['blocker_surface'])
         elif task is None: raise v.Conflict('Unknown commitment')
+        elif kind == 'requirements':
+            if task['state'] not in ('open','blocked') or not evidence:
+                raise v.Conflict('Reference the original request on an unfinished task')
+            facts = verification.validate_facts(operation.get('requirements'), expected=True)
+            if any(facts.get(k) != value for k, value in task.get('requirements', {}).items()):
+                raise v.Conflict('Do not weaken or replace existing requirements')
+            task['requirements'] = facts
+            task.pop('outcome_check', None)
         elif kind == 'define_outcome':
             if 'outcome_surface' in task or task.get('outcome_check') or task['state'] not in ('open', 'blocked'):
                 raise v.Conflict('Only an unverified open legacy task can define its outcome')
@@ -425,6 +441,7 @@ def mutate(project,session,expected,operation):
                     raise v.Conflict('Verified weekly content requires both actual week periods')
             task.setdefault('acceptance_history',[]).append(acceptance)
             task['acceptance']=acceptance
+            task.pop('outcome_check', None)
         elif kind=='review':
             packet=task['packet']
             if not packet or packet['state']!='returned' or not evidence: raise v.Conflict('Verify return and provide independent review evidence first')
@@ -562,6 +579,8 @@ def guard_widen(project,session,task_id):
     task=read(project,session)['tasks'].get(task_id)
     if not task: raise v.Conflict('Unknown commitment')
     acceptance=check_acceptance(task)
+    if acceptance.get('mode') == 'scheduled':
+        require_outcome(task, 'yes')
     return {'task_id':task_id,'eligible':True,'acceptance':acceptance,
             'note':'Review the referenced evidence and obtain any separate authority before widening; this guard does not grant it.'}
 
@@ -591,19 +610,33 @@ def pre_report(project,session,task_id,claim=None):
                  any(d['state'] not in ('published','not_needed') for d in row['documents'].values())]
     related=[{'task_id':key,'objective':row['objective'],'state':row['state']} for key,row in ledger['tasks'].items()
              if key!=task_id and issue and row.get('issue',{}).get('url')==issue['url']]
+    incomplete = any(d['state'] not in ('published','not_needed') for d in task['documents'].values())
+    unresolved = bool(issue and (issue['state'] != 'resolved' or observed['state'] != 'closed'))
+    check = task.get('outcome_check') or {}
+    status = 'unverified'
+    if task['state'] in ('blocked','cancelled'):
+        status = task['state']
+    elif incomplete or unresolved or check.get('verdict') == 'partial' or check.get('gaps'):
+        status = 'partial'
+    elif check.get('verdict') in ('yes','no'):
+        try:
+            require_outcome(task, 'done')
+            status = 'verified' if check['verdict'] == 'yes' else 'negative'
+        except v.Conflict:
+            status = 'partial'
     if claim == 'blocked':
         if task['state'] != 'blocked' or (task.get('blocker_check') or {}).get('task_id') != task_id:
             raise v.Conflict('Verify the current blocker on this task before asking the user to intervene')
     elif claim:
         require_outcome(task, claim)
+        if incomplete or unresolved:
+            raise v.Conflict('Resolve outstanding documentation and issue status before an unqualified claim')
         if claim == 'done':
             import scratch
             common = v.identify(project)[1]
             if scratch.retention(common, session, task_id) == 'undecided':
                 raise v.Conflict('Managed scratch still needs keep or a confirmed seven-day deadline')
-        if claim == 'done' and (task['state'] != 'done' or
-                any(d['state'] not in ('published', 'not_needed') for d in task['documents'].values()) or
-                (issue and (issue['state'] != 'resolved' or observed['state'] != 'closed'))):
+        if claim == 'done' and task['state'] != 'done':
             raise v.Conflict('Close and reconcile this commitment before reporting done')
     outside = []
     if claim == 'done' and task.get('started_at'):
@@ -613,6 +646,7 @@ def pre_report(project,session,task_id,claim=None):
             outside = scratch.outside_candidates(root, task_id, task['started_at'])
     return {'version':ledger['version'],'task_id':task_id,'recorded_issue':issue,'observed_issue':observed,'issue_mismatch':mismatch,
             'outside_review_only': outside,
+            'report_status':status, 'requirements':task.get('requirements', {}),
             'requested_outcome':task['objective'], 'requested_surface':task.get('outcome_surface', task['objective']),
             'outcome_check':task.get('outcome_check'), 'blocker_check':task.get('blocker_check'),
             'outstanding':outstanding,'same_issue_commitments':related,

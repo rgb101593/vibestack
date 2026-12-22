@@ -85,7 +85,7 @@ class AdoptionTests(unittest.TestCase):
         with self.assertRaises(v.Conflict):update(action='state',state='done',evidence=['tests pass'])
         update(action='issue',url='https://github.com/example/repo/issues/1',state='resolved',resolution='Fixed and all acceptance checks met',evidence=['issue readback closed with fix and test receipt'])
         update(action='state',state='done',evidence=['accepted'],outcome_check={
-            'surface':'Fix regression','basis':'direct','coverage':'full','verdict':'yes',
+            'surface':'Fix regression', 'readback': {'surface': 'Fix regression', 'source': 'Main fixture view'},'basis':'direct','coverage':'full','verdict':'yes',
             'observed':'The affected operation now returns the expected fixture result'})
 
     def test_worker_current_registration_precedes_stale_checkpoint(self):
