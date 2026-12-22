@@ -10,14 +10,56 @@ Read with `read --project ROOT --session MAIN`. Mutations use `update --project 
 
 Register each distinct accepted unfinished request before switching work. Existing pilots adopt this on their next substantive turn: reconcile the current checkpoint and latest user steering, add confirmed outstanding work, and preserve ambiguities as blocked. Installation never rewrites an active assignment. A completed subset is not the whole commitment.
 
+## Check the workflow before execution
+
+Use `summary` to find outstanding work and `read --task ID` for a single task. The update command returns the changed task and new version, plus any scratch instructions. Full `read` includes archived records. The local JSON index is private storage. Use the helper to read it.
+
+```sh
+python3 -B .agents/skills/vibeon/scripts/workflow.py health --project ROOT --session MAIN --task ID --probe
+```
+
+Run after registration and before a substantial action. Add `--write` before editing. Obtain the shared claim first on multi-lane projects. Use `access: read` for a read-only assignment and `access: edit` for a writer. Paired packets default to edit. Confirm actual host permission and tool access separately.
+
+- A trusted active-turn or recovery hook checks local state without writing. An authorized build route, native launch and paired assignment check storage with a temporary write. Assignment and final dispatch also check the target installation and worker binding. No hook activates an idle workflow.
+- `hold` means stop dependent execution. Read the specific failure. Repair storage, reload the installed helper or reconcile the lane and checkout as indicated. Re-read the current version before retrying. `notices` describe obligations that still need attention. An unconfigured optional cleaner is allowed.
+- If a build registration fails, Main tries to save `registration_failure` alongside the existing checkpoint. Inspect the error, original scope and objective. Check whether that task ID was already committed. If absent, retry the original registration once the cause is fixed. Confirm the same ID and a healthy result before continuing. If both writes fail, preserve the exact task ID and scope in the current conversation and report the storage failure. Do not dispatch or create a second ID.
+- The health check reads the local mapping, scratch settings and recorded delivery evidence. It does not sign into a service, replay a job or send an alert. For scheduled acceptance, compare the expected local date and destination with a current reader receipt. A missing or stale receipt requires an explicit check.
+
+## Storage and retention
+
+The first successful task write migrates the old ledger. Each Main has a versioned index and a directory of task records in Git’s common directory. Writers stage changed records, then atomically replace the index. A restart reads the last committed version. The next write retires unreferenced records from the interrupted transaction. A version conflict requires a fresh read. Never edit the index or delete record files by hand.
+
+Settled work leaves the active list automatically. A cancellation with unfinished workers, a pending publication, an open issue or unresolved scratch retention stays active. A scheduled cleanup keeps its own deadline. On a later write at least seven days after archiving, the helper trims repeated events. It keeps final evidence, the last event, worker identities, acceptance and reader receipts. Use `state: open` with evidence to reopen the same ID and verify it again. Cleanup of actual files follows the separate [scratch rules](cleanup.md).
+
 ## Verify the requested outcome
 
 At registration use `objective` for the user's actual request. Use `outcome_surface` for the output the user will rely on, including the required period, population, filters or destination. It defaults to the objective for existing records. Use `request_kind: assess` for a question that can be answered either way. Deliveries default to `deliver`. On an open legacy task, `action: define_outcome` can bind the surface and request kind once, using evidence from the original request.
 
+Bind the relevant `requirements` in `add`. For unfinished work, the `requirements` action can add checks with evidence from the original request. It invalidates the old outcome. Existing requirements cannot be removed or changed. Record a changed, newly authorized scope separately.
+
+| Request | Facts in both requirements and observed readback |
+| --- | --- |
+| Specific client | `client` and `account` using safe aliases |
+| Recurring report | `dates` in order, ordered `layout`, integer counts for `zeroes` and `subtotals` |
+| Delivery | `destination` and `format` |
+| Scheduled delivery | Delivery facts plus `delivery_date` as the expected local calendar date |
+
+Combine groups when needed. Derive the expected values from the request and the accepted reference. Inspect the actual result independently. Include a source reference and observed facts, even when they differ. Keep private content and credentials out of the record.
+
+```json
+{"action":"add","task_id":"weekly-export","objective":"Deliver the weekly export","authority":"User request","outcome_surface":"Shared reports","requirements":{"destination":"Team/Weekly","format":"xlsx","delivery_date":"2026-12-21"}}
+```
+
+```json
+{"action":"outcome","task_id":"weekly-export","outcome_check":{"surface":"Shared reports","basis":"direct","coverage":"full","verdict":"yes","observed":"Opened the new workbook from the shared folder","readback":{"surface":"Shared reports","source":"Reader listing and reopened workbook","facts":{"destination":"Team/Weekly","format":"xlsx","delivery_date":"2026-12-21"}}},"evidence":["Reader receipt 42"]}
+```
+
+For a simple task, omit `requirements` and `facts`. A direct verdict still needs the actual `readback.surface` and `readback.source`. Missing or mismatched required facts keep the result partial. Main must review the meaning of the observation and report the same status. The helper can reject explicit contradictions but cannot prove that someone opened a client.
+
 For example, a user asks whether a published chart covers every requested site and week. Count the expected site/week/metric combinations and inspect the chart or the exact data it renders under its real filters. Record missing combinations. A count of downloaded files supports a progress update, even if every download succeeded. It cannot establish chart coverage.
 
 ```json
-{"action":"outcome","task_id":"chart-coverage","outcome_check":{"surface":"Published chart, both sites, weeks 1–4","basis":"direct","coverage":"full","verdict":"no","observed":"The chart shows seven of the eight requested points. Site B has no value for week 3."},"evidence":["Chart reader snapshot, revision 42, week 3"]}
+{"action":"outcome","task_id":"chart-coverage","outcome_check":{"surface":"Published chart, both sites, weeks 1–4","basis":"direct","coverage":"full","verdict":"no","readback":{"surface":"Published chart, both sites, weeks 1–4","source":"Chart reader snapshot 42"},"observed":"The chart shows seven of the eight requested points. Site B has no value for week 3."},"evidence":["Chart reader snapshot, revision 42, week 3"]}
 ```
 
 Use the same surface label registered for the task when recording a conclusive verdict. The observation and evidence must identify what Main actually inspected. Supporting evidence can yield `partial` or `unknown`. For a universal claim, a direct, decisive counterexample can establish “no” with partial coverage; supply `counterexample` explaining exactly which required case fails. A negative assessment can finish the investigation. A missed delivery stays open or blocked.
@@ -56,7 +98,7 @@ For a paired chat record `route: executor` with a specific reason, a continuity 
 
 ## Bind and verify assignments
 
-Before sending to a paired chat, record build scope and an executor route. Run the [permission check](delegation.md), then bind the assignment.
+For a paired edit, verify the claim against the target checkout. A read-only packet must carry `access: read` in the assignment and in the actual instructions to the worker. Before sending to a paired chat, record build scope and an executor route. Run the [permission check](delegation.md), then bind the assignment.
 
 ```json
 {"action":"assign","task_id":"heading-fix","packet_id":"heading-fix-1","worktree":"/absolute/project-copy"}
@@ -98,7 +140,7 @@ Acceptance for this recovery category must also include `source_canaries` from a
 
 `allow` is a read-only planned disposition, not an instruction to act. Both parents must match the authorized source: matching each other in an archive folder is still a mismatch. Missing canaries, a currently allowed mismatch, or any current canary side effect blocks completion and widening. If an earlier canary allowed a mismatch or recorded effects, retain that history and provide `remediation_evidence` in a later acceptance record, along with fresh passing canaries. Independently inspect the remediation and fresh observations; a reference alone does not prove either. A changed scope requires a separately authorized commitment. Older evidence without canaries remains readable but cannot satisfy this gate. These records are assertions, so inspect their actual evidence.
 
-Run `workflow.py guard-widen --project ROOT --session MAIN --task TASK` before widening. It refuses missing, failed or pending checks and mismatched periods. It checks recorded assertions, not the underlying systems; Main must inspect the actual referenced evidence and still obtain any separate scope or release authority. Existing ledgers remain readable without retroactively inventing acceptance observations. Do not use this gate for ordinary work with no business release outcome.
+Run `workflow.py guard-widen --project ROOT --session MAIN --task TASK` before widening. It refuses missing, failed or pending checks and mismatched periods. It checks recorded assertions, not the underlying systems; Main must inspect the actual referenced evidence and still obtain any separate scope or release authority. Scheduled widening also requires an affirmative outcome with matching local date, destination and format. Record a fresh outcome after changing acceptance. Existing ledgers remain readable without retroactively inventing acceptance observations. Do not use this gate for ordinary work with no business release outcome.
 
 At every substantive closeout run `workflow.py pre-report --project ROOT --session MAIN --task TASK`. It reads the linked GitHub issue through `gh api`, reports its actual open/closed state or `unknown` when unavailable, and lists outstanding reader obligations and commitments plus same-issue entries. Compare this with the ledger; inspect related objectives for overlaps even when issue links differ. Reconcile discrepancies using actual evidence; a closed GitHub issue can leave reader delivery or a duplicate commitment outstanding. The command does not change either system, infer closure on a failed lookup, or grant authority to execute backlog. Name still-owed items and blockers in the report. Recovery injects a bounded summary; read the full ledger when it reports additional entries. Repeated repair attempts still stop after two unsuccessful returns for the same finding.
 

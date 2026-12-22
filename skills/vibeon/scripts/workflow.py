@@ -230,7 +230,7 @@ def mutate(project,session,expected,operation):
         if kind in ('route','assign','worker_launch'):
             stopped = info['session']['mode'] == 'off' and 'session_id' in info['session']
             if stopped or info['session'].get('checkpoint', {}).get('phase') == 'suspended':
-                raise v.Conflict('Reconcile the suspended task and current authority first')
+                raise v.Conflict('reconcile_current — check the suspended task and current authority first')
             if info['session']['mode'] == 'build':
                 if operation.get('access', 'read') not in ('read','edit'):
                     raise v.Conflict('Specify read or edit access')

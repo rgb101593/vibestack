@@ -2,7 +2,7 @@
 id: VIBESTACK
 title: Vibestack
 lifecycle: pilot
-verified: 2026-12-13
+verified: 2026-12-22
 evidence: []
 dependencies: []
 ---
@@ -16,6 +16,10 @@ All code and documentation updates go to `rgb101593/vibestack`. The original bet
 For an authorized task, Main normally works directly. A fresh worker can take a batch with a concrete cost, context or time advantage and an independent check. A paired executor stays available when earlier working state or restart continuity matters. Its saved permission applies only to that pair. Project ownership and required documentation reviewers still apply. [Routing profiles](../skills/vibeon/references/routing.md) keep current model selections separate from the workflow. Unmatched models stay with Main by default. The [evaluation](../skills/vibeon/references/evaluation.md) compares verified outcomes, full cost, speed, rework, context and the number of user interventions. Main reviews the returned work and verifies the result on the surface the user asked about before saying yes or done. A side question gets a progress reply, then Main resumes the same authorized task and worker assignment. An explicit pause or change of scope takes precedence.
 
 One `/vibeon` covers small fixes and longer projects. The old `errand` and `project` spellings still work. Questions stay in planning, and a clear instruction to execute gives Main its scope. Before asking you to clear a blocker, Main checks the required client, account or source and records the result for that task.
+
+The workflow checks that Main can record work before a substantial build. A failed registration leaves the prior checkpoint intact. Main reconciles the failed task ID before continuing. Each assignment has a separate record. Settled tasks leave the active list, and a later update trims repeated events after seven days. Pending publications, open issues and unfinished workers stay visible. Reopen a settled task under its original ID.
+
+For a client test, Main checks which client and account produced the result. For a recurring report, Main compares dates, layout, zeroes and subtotals against the original requirements. Scheduled delivery needs evidence from the intended destination for the expected local date and format. The helper checks recorded observations. Main remains responsible for inspecting the actual result. [Task records and readback](../skills/vibeon/references/follow-through.md)
 
 For a longer build, Main can use Codex Persistent mode with GPT-6.3 Astra. Codex controls continuation. Vibestack records one task and its stop condition. A side question resumes that task. Two failed repairs of the same finding stop further retries. A hold, changed scope or different working copy requires reconciliation before delegation. Routine permission requires a recorded user choice for that pair. The executor stays on its chosen model. [Recovery and limits](../skills/vibeon/references/recovery.md)
 

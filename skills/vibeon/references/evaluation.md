@@ -1,5 +1,7 @@
 # Pilot evaluation
 
+Use `workflow.py summary` and `read --task ID` for targeted reviews. Use `read` only when the whole task set is needed. The raw commitments file can be an index. Count a reopened ID once. Distinguish rejected registrations, unrecorded work and tasks moved to the archive. Older archived tasks may retain only their last event and worker identity references. Count missing first-attempt evidence as unknown. Compare each claimed result with the reader observation, any mismatched requirements, open dependencies and the actual user-facing report. Count a health warning separately from a verified repair.
+
 Compare similar ordinary and Persistent tasks by verified completion, duplicate sends, unnecessary permission prompts, corrections, elapsed time and total cost across both chats. Check whether Main stopped at the requested boundary. For enrolled builds check where task files went, compiler bytes removed at closeout, temporary files due after seven days and any protected copies or skipped work. Distinguish a preview from a deletion and partial file cleanup from retiring a task. Never count chat history or outside files as cleanup targets.
 
 Two kinds of evidence are required, the project's own acceptance checks, and checks of Vibestack's behavior. Main owns the review. A worker saying "pass" is not evidence by itself.

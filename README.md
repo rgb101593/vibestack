@@ -85,7 +85,17 @@ A new model can enter as a **candidate** for a particular kind of work. Benchmar
 
 [Benchmark method and profile changes](skills/vibeon/references/routing.md#changing-the-model-mix)
 
+## What keeps a green check honest?
+
+A scheduled export can finish on time and still leave yesterday’s file in the shared folder. Main records the expected destination, format and local date, then opens the file where the reader gets it. A mismatch keeps the result partial. For recurring reports, Main can also compare the dates, column order, zeroes and subtotals. A matching grand total alone can hide missing rows.
+
+Vibestack compares the requirements with the readback Main supplies. The helper can catch a mismatch. Main still has to open the correct client or file and provide trustworthy evidence.
+
 ## Picking up where you left off
+
+Each task has its own local record. Once the work and its dependencies settle, the task moves out of the active list. You can reopen it under the same ID. After seven days, a later update trims repeated history while keeping the final evidence and worker identities.
+
+Before a substantial assignment, Vibestack checks the installation, task storage and any required worker access. A failed registration leaves the previous checkpoint in place. Main gets a recovery instruction before dependent work continues. [Storage, health and recovery](skills/vibeon/references/follow-through.md#check-the-workflow-before-execution)
 
 For longer work, Main keeps a compact checkpoint with the task, completed steps, evidence, outstanding assignments and next action. The trusted recovery hook can restore that context after compaction or a restart. Main checks it against the latest instruction before continuing. A worker's old reply cannot stand in for the current result.
 
