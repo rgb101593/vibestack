@@ -53,7 +53,7 @@ class ScratchLifecycleTests(unittest.TestCase):
 
     def finish(self):
         self.update('state', state='done', evidence=['Fixture result inspected'], outcome_check={
-            'surface': 'Requested fix', 'basis': 'direct', 'coverage': 'full', 'verdict': 'yes',
+            'surface': 'Requested fix', 'readback': {'surface': 'Requested fix', 'source': 'Main fixture view'}, 'basis': 'direct', 'coverage': 'full', 'verdict': 'yes',
             'observed': 'The fixture result contains the requested fix'})
 
     def confirm(self):
@@ -75,7 +75,7 @@ class ScratchLifecycleTests(unittest.TestCase):
             with self.assertRaises(BlockingIOError):
                 self.update('state', state='done', outputs_durable=True, evidence=['Cached result'])
         self.update('state', state='done', outputs_durable=True, evidence=['Accepted result saved'],
-                    outcome_check={'surface':'Requested fix', 'basis':'direct', 'coverage':'full',
+                    outcome_check={'surface':'Requested fix', 'readback': {'surface': 'Requested fix', 'source': 'Main fixture view'}, 'basis':'direct', 'coverage':'full',
                                    'verdict':'yes', 'observed':'Requested fix verified'})
         self.assertIsNotNone(self.state()['closed_at'])
         report = w.pre_report(self.root, 'main-1', 'task1', 'done')
@@ -96,7 +96,7 @@ class ScratchLifecycleTests(unittest.TestCase):
             scratch.verify_copies(self.root,'main-1','task1',self.root)
         self.update('document', document_id='docs', state='not_needed', evidence=['No impact'],next_action='None')
         ledger=self.update('state',state='done',outputs_durable=True,evidence=['Outputs saved'],
-                           outcome_check={'surface':'Requested fix','basis':'direct','coverage':'full',
+                           outcome_check={'surface':'Requested fix', 'readback': {'surface': 'Requested fix', 'source': 'Main fixture view'},'basis':'direct','coverage':'full',
                                           'verdict':'yes','observed':'Verified'})
         self.assertEqual(ledger['scratch_cleanup']['deleted_files'],1)
         self.assertFalse((root/'compiler-cache/Test.pcm').exists())

@@ -111,7 +111,7 @@ class WorkflowTests(unittest.TestCase):
         self.assertEqual(ledger['tasks']['task1']['routing']['packet_id'], 'second')
 
     def heading_check(self):
-        return {'surface': 'Fix requested heading', 'basis': 'direct', 'coverage': 'full',
+        return {'surface': 'Fix requested heading', 'readback': {'surface': 'Fix requested heading', 'source': 'Main fixture view'}, 'basis': 'direct', 'coverage': 'full',
                 'verdict': 'yes', 'observed': 'The requested heading appears in the rendered fixture'}
 
     def test_executor_route_requires_delivery_and_specialist_requires_a_return(self):
@@ -135,7 +135,7 @@ class WorkflowTests(unittest.TestCase):
                 self.update('route', route='main_tiny', reason='Repeat existing rule', **fields)
         self.update('route', route='main_tiny', targets=1, reason='One direct heading fix')
         path = self.f.common / 'vibestack/commitments/main-1.json'
-        ledger = json.loads(path.read_text())
+        ledger = w.read(self.root, 'main-1')
         del ledger['tasks']['task1']['routing']['targets']
         path.write_text(json.dumps(ledger))
         self.update('document', document_id='help', state='not_needed', evidence=['No procedure change'], next_action='None')
@@ -186,7 +186,7 @@ class WorkflowTests(unittest.TestCase):
         good={'task_id':'task1','packet_id':'packet1','thread_id':'worker-1','worktree':str(Path(self.root).resolve()),'candidate':w.candidate(self.root)}
         self.version=w.verify_return(self.root,'main-1','task1',self.version,good)['version']
         path=self.f.repo/'.git/vibestack/commitments/main-1.json'
-        legacy=json.loads(path.read_text());del legacy['tasks']['task1']['packet']['delivery_evidence']
+        legacy=w.read(self.root, 'main-1');del legacy['tasks']['task1']['packet']['delivery_evidence']
         path.write_text(json.dumps(legacy))
         with self.assertRaises(v.Conflict):self.update('review',evidence=['independent review'])
         row=self.update('packet_state',packet_id='packet1',state='sent',evidence=['observed native return'])
@@ -227,9 +227,15 @@ class WorkflowTests(unittest.TestCase):
         with self.assertRaises(v.Conflict):w.guard_widen(self.root,'main-1','task1')
         with self.assertRaises(v.Conflict):self.update('acceptance',mode='scheduled',category='weekly_gl',checks=checks,intended_week=old,workbook_week=old)
         self.update('acceptance',mode='scheduled',category='weekly_gl',checks=checks,intended_week=intended,workbook_week=intended)
+        with self.assertRaises(v.Conflict):w.guard_widen(self.root,'main-1','task1')
+        facts = dict(destination='Weekly folder', format='xlsx', delivery_date='2026-11-30')
+        self.update('requirements', requirements=facts, evidence=['Scheduled request'])
+        check = self.heading_check()
+        check['readback']['facts'] = facts
+        self.update('outcome', outcome_check=check, evidence=['Reader file inspection'])
         self.assertTrue(w.guard_widen(self.root,'main-1','task1')['eligible'])
         self.assertEqual(3,len(w.read(self.root,'main-1')['tasks']['task1']['acceptance_history']))
-        self.update('state',state='done',outcome_check=self.heading_check(), evidence=['actual outcome reviewed'])
+        self.update('state',state='done',evidence=['actual outcome reviewed'])
 
     def test_acceptance_scope_cannot_remove_guards(self):
         self.add()

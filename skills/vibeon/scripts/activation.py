@@ -53,6 +53,8 @@ def hook(payload, project, from_cwd):
         if info['role'] not in ('main', 'executor'): return {}
         value = context(project, session)
         if not value: return {}
+        if value.startswith('Vibestack health hold.'):
+            return {'hookSpecificOutput': {'hookEventName': 'UserPromptSubmit', 'additionalContext': value}}
         from adoption import inspect
         adoption = inspect(project, session)
         skill = Path(project).resolve() / '.agents/skills/vibeon/SKILL.md'

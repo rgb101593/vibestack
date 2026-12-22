@@ -74,6 +74,10 @@ class LauncherTests(unittest.TestCase):
     def test_hook_override_is_bounded_to_the_reviewed_launcher(self):
         self.install();v.set_session(self.target,'main-1','plan','Current active project')
         payload={'hook_event_name':'SessionStart','source':'compact','cwd':str(self.source),'session_id':'main-1'}
+        # The fixture starts with a minimal package. A helper from a different
+        # release must hold until this target is upgraded to the running package.
+        self.assertIn('health hold',str(recovery.hook(payload,self.target,str(self.source))))
+        v.upgrade(self.target)
         value=recovery.hook(payload,self.target,str(self.source))
         context=value['hookSpecificOutput']['additionalContext'];self.assertIn(self.target,context);self.assertIn('Current active project',context)
         self.assertEqual(recovery.hook({**payload,'cwd':self.target},self.target,str(self.source)),{})

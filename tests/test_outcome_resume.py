@@ -39,12 +39,48 @@ class OutcomeResumeTests(unittest.TestCase):
         self.op('document', document_id='docs', state='not_needed', next_action='None', evidence=['Inspection only'])
 
     def observe(self, **fields):
-        check = dict(surface=SURFACE, observed='All eight points are visible', verdict='yes', basis='direct', coverage='full')
+        check = dict(surface=SURFACE, readback={'surface': fields.get('surface', SURFACE), 'source': 'Chart reader'}, observed='All eight points are visible', verdict='yes', basis='direct', coverage='full')
         self.op('outcome', outcome_check={**check, **fields}, evidence=['Chart snapshot, revision 42'])
 
     def claim(self, claim):
         return subprocess.run([sys.executable, '-B', str(SCRIPTS/'workflow.py'), 'pre-report', '--project', self.root,
                                '--session', 'main-1', '--task', 'chart', '--claim', claim], capture_output=True, text=True)
+
+    def test_wrong_client_and_contradictory_claims_stay_partial(self):
+        self.start()
+        self.op('requirements', requirements={'client':'Team','account':'QA'}, evidence=['Client request'])
+        check = dict(surface=SURFACE, basis='direct', coverage='full', verdict='yes',
+                     observed='Read in Desktop only. No team client check.')
+        with self.assertRaisesRegex(v.Conflict, 'readback'):
+            self.op('outcome', outcome_check=check, evidence=['Desktop log'])
+        for client, account, message in [('Desktop','QA','Looks good'), ('Team','Other','Ready'),
+                                         ('Team','QA',check['observed'])]:
+            self.observe(readback=dict(surface=SURFACE, source='Client log', facts=dict(client=client, account=account)),
+                         observed=message)
+            self.assertEqual('partial', w.pre_report(self.root, 'main-1','chart')['report_status'])
+            self.assertNotEqual(0, self.claim('yes').returncode)
+        self.observe(readback=dict(surface=SURFACE, source='Client log', facts=dict(client='Team', account='QA')))
+        self.assertEqual(0, self.claim('yes').returncode)
+
+    def test_complete_report_and_exact_destination(self):
+        self.start()
+        facts = dict(dates=['2026-11-01','2026-11-02'],layout=['Total','Subtotal'],zeroes=100,
+                     subtotals=12, destination='Reader folder', format='xlsx', delivery_date='2026-11-03')
+        self.op('requirements', requirements=facts, evidence=['Original request and last layout'])
+        with self.assertRaises(v.Conflict):
+            self.op('requirements', requirements=dict(facts, zeroes=0), evidence=['Weaker target'])
+        for delta in [dict(zeroes=0, subtotals=0), dict(dates=['2026-11-02']), dict(layout=['Subtotal','Total']),
+                      dict(destination='Local'),dict(format='pdf'),dict(delivery_date='2026-11-02')]:
+            self.observe(readback=dict(surface=SURFACE, source='Reopened file', facts=dict(facts, **delta)))
+            check = w.pre_report(self.root, 'main-1','chart')['outcome_check']
+            self.assertEqual('partial', check['verdict'])
+            self.assertEqual(set(delta), set(check['gaps']))
+            with self.assertRaises(v.Conflict):
+                self.op('state', state='done', evidence=['Totals agreed'])
+        self.observe(readback=dict(surface=SURFACE, source='Reopened file', facts=facts))
+        self.assertEqual(0,self.claim('yes').returncode)
+        self.op('document', document_id='publication', state='needed', next_action='Publish', evidence=['Requested'])
+        self.assertNotEqual(0,self.claim('yes').returncode)
 
     def test_claim_requires_requested_surface_and_full_coverage(self):
         self.start()
@@ -81,7 +117,7 @@ class OutcomeResumeTests(unittest.TestCase):
         with self.assertRaises(v.Conflict):
             self.op('state', state='done', evidence=['One point missing'])
         path = self.fixture.common / 'vibestack/commitments/main-1.json'
-        ledger = json.loads(path.read_text())
+        ledger = w.read(self.root, 'main-1')
         task = ledger['tasks']['chart']
         for key in ('outcome_surface', 'request_kind', 'outcome_check'):
             del task[key]

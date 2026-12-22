@@ -14,7 +14,7 @@ def inspect(project, session):
     if not info['installed'] or info['role'] not in ('main', 'executor'):
         raise v.Conflict('Reconciliation requires a valid registered installation')
     main = info['pair']['main_thread']
-    ledger = w.read(project, main)
+    ledger = w.read(project, main, active=True)
     state = info['session']
     assignments = [{'task_id': key, 'task_state': row['state'], 'objective': row['objective'], 'packet': row['packet']}
                    for key, row in ledger['tasks'].items()

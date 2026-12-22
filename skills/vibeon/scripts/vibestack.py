@@ -665,6 +665,8 @@ def set_session(project: str, session_id: str, mode: str, scope: str | None, wor
         if mode == 'build':
             same = previous['mode'] == mode and previous.get('scope') == state['scope']
             state['build_id'] = previous.get('build_id') if same else str(uuid.uuid4())
+        if 'registration_failure' in previous:
+            state['registration_failure'] = previous['registration_failure']
         if 'checkpoint' in previous:
             state['checkpoint'] = previous['checkpoint']
             if mode == 'off':
