@@ -10,6 +10,7 @@ import subprocess
 import sys
 import vibestack as v
 import routing
+import task_store
 from scratch_store import UnsafeStoreError
 
 TASK_STATES = ('open', 'blocked', 'done', 'cancelled')
@@ -119,12 +120,11 @@ def location(project, session):
     return root, common, common/'vibestack/commitments'/(v.checked_id(session,'Main')+'.json'), info
 
 
-def read(project,session):
-    _,_,path,_=location(project,session)
-    value=v.load_json(path,{'version':0,'tasks':{}})
-    if not isinstance(value,dict) or set(value)!={'version','tasks'} or type(value['version']) is not int or not isinstance(value['tasks'],dict):
-        raise v.Conflict('Invalid commitment ledger')
-    return value
+def read(project, session, *, active=False, include=None):
+    _, _, path, info = location(project, session)
+    if active and not include:
+        include = info['session'].get('checkpoint', {}).get('task_id')
+    return task_store.load(path, active=active, include=include)
 
 
 def task_binding(info):
@@ -188,7 +188,7 @@ def dispatch_check(project, session, task_id, packet_id=None):
     _, common, _ = v.identify(project)
     with v.locked(common):
         _, _, _, info = location(project, session)
-        return dispatch_decision(common, info, read(project, session)['tasks'], task_id, packet_id)
+        return dispatch_decision(common, info, read(project, session, active=True, include=task_id)['tasks'], task_id, packet_id)
 
 
 def candidate(project):
@@ -207,10 +207,11 @@ def mutate(project,session,expected,operation):
     root,common,path,info=location(project,session)
     with v.locked(common):
         info = v.status(project, session)
-        ledger=read(project,session)
-        if type(expected) is not int or ledger['version']!=expected: raise v.Conflict('Commitments changed; read and reconcile first')
         if not isinstance(operation,dict): raise v.Conflict('Operation must be an object')
-        kind=operation.get('action');task_id=v.checked_id(operation.get('task_id'),'task ID')
+        task_id=v.checked_id(operation.get('task_id'),'task ID')
+        ledger=task_store.load(path, active=operation.get('action') != 'worker_bound', include=task_id)
+        if type(expected) is not int or ledger['version']!=expected: raise v.Conflict('Commitments changed; read and reconcile first')
+        kind=operation.get('action')
         tasks=ledger['tasks'];task=tasks.get(task_id)
         prior_closed_confirmation=bool(task and task['state'] in ('done','cancelled') and task.get('scratch_confirmation'))
         evidence=operation.get('evidence',[])
@@ -218,7 +219,6 @@ def mutate(project,session,expected,operation):
         for item in evidence:text(item,1000)
         if kind=='add':
             if task is not None: raise v.Conflict('Commitment already exists')
-            if len(tasks)>=200: raise v.Conflict('Ledger full; archive completed work explicitly')
             if type(operation.get('business_outcome',False)) is not bool: raise v.Conflict('business_outcome must be a boolean')
             objective = text(operation.get('objective'))
             request_kind = operation.get('request_kind', 'deliver')
@@ -472,12 +472,11 @@ def mutate(project,session,expected,operation):
                 event.update({k: value for k, value in task['routing'].items() if k not in ('at', 'evidence')})
             task['history'].append(event)
         ledger['version']+=1
-        if len(v.encoded(ledger))>256000:raise v.Conflict('Ledger too large; archive explicitly')
         directory = None
         if (kind in ('route', 'assign') and info['session']['mode'] == 'build'
                 and task['state'] == 'open' and task['routing']['route'] != 'main_tiny'):
             directory = scratch.prepare(common, session, task_id)
-        v.atomic_write(path,v.encoded(ledger))
+        task_store.commit(path, ledger, task_id)
         if directory is not None:
             return {**ledger, 'scratch_path': str(directory)}
         if task is not None and task['state'] in ('done','cancelled') and task.get('scratch_confirmation'):
@@ -496,7 +495,7 @@ def verify_return(project,session,task_id,expected,result):
     if not isinstance(result,dict):raise v.Conflict('Return must be an object')
     _,common,path,_=location(project,session)
     with v.locked(common):
-        ledger=read(project,session)
+        ledger=task_store.load(path, active=True, include=task_id)
         if ledger['version']!=expected:raise v.Conflict('Commitments changed')
         task=ledger['tasks'].get(task_id);packet=task.get('packet') if task else None
         if not packet or packet['state']=='reviewed':raise v.Conflict('No pending return')
@@ -509,18 +508,18 @@ def verify_return(project,session,task_id,expected,result):
         task.pop('outcome_check', None)
         task.pop('blocker_check', None)
         packet.update(state='returned',candidate=observed)
-        ledger['version']+=1;v.atomic_write(path,v.encoded(ledger))
+        ledger['version']+=1;task_store.commit(path, ledger, task_id)
         return {'result':'identity_verified','independent_review_required':True,'version':ledger['version']}
 
 
 def summary(project,session):
-    return pending_summary(read(project,session))
+    return pending_summary(read(project,session,active=True))
 
 
 def pending_summary(ledger):
     pending=[{'task_id':key,'objective':row['objective'],'state':row['state'],
               'packet':row['packet'],'native_jobs':routing.pending(row),'documentation':row['documents']} for key,row in ledger['tasks'].items()
-             if row['state'] not in ('done','cancelled') or pending_packet(row) or routing.pending(row)]
+             if task_store.outstanding(row)]
     return {'version':ledger['version'],'pending_count':len(pending),'pending':pending[:8],
             'note':'Outstanding commitments are not new authority. Read the ledger for any remaining entries.'}
 
@@ -628,7 +627,10 @@ def main():
     a=p.parse_args()
     try:
         if a.action=='candidate':out=candidate(a.project)
-        elif a.action=='read':out=read(a.project,a.session)
+        elif a.action=='read':
+            out=read(a.project,a.session,active=bool(a.task),include=a.task)
+            if a.task:
+                out['tasks'] = {a.task: out['tasks'][a.task]}
         elif a.action=='summary':out=summary(a.project,a.session)
         elif a.action=='guard-widen':out=guard_widen(a.project,a.session,a.task)
         elif a.action=='dispatch-check':out=dispatch_check(a.project,a.session,a.task,a.packet)

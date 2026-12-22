@@ -78,7 +78,7 @@ def save(project, session, task, expected_version, replace_task=False, *,
             from workflow import read
             if installed['role'] != 'main' or state['mode'] != 'build' or not state.get('scope'):
                 raise v.Conflict('Persistent requires the registered Main and an authorized build')
-            current = read(project, session)['tasks'].get(task['task_id'])
+            current = read(project, session, active=True)['tasks'].get(task['task_id'])
             if not current or current['state'] != 'open' or task['phase'] not in ('in_progress', 'waiting_executor', 'review'):
                 raise v.Conflict('Record persistence on the open commitment before closeout')
             if stop_when is not None:
@@ -162,7 +162,7 @@ def resume_next(project, session):
     info = v.status(project, session)
     if not info['installed'] or info['role'] != 'main' or info['session']['mode'] == 'off':
         return {'action': 'none'}
-    return continuation(info, read(project, session)['tasks'])
+    return continuation(info, read(project, session, active=True)['tasks'])
 
 
 def worker_may_continue(info, ledger, task_id):
@@ -190,7 +190,7 @@ def delivery_check(project, session, task_id, packet_id, *, timeout=12):
         if not worker['installed'] or worker['role'] != 'executor':
             return hold
         main = worker['pair']['main_thread']
-        ledger = read(project, main)
+        ledger = read(project, main, active=True)
         task = ledger['tasks'].get(task_id) or {}
         packet = task.get('packet') or {}
         owner = v.status(project, main)
@@ -222,7 +222,7 @@ def context(project, session):
     if info['installed'] and info['role'] == 'executor':
         from workflow import read
         main = info['pair']['main_thread']
-        ledger = read(project, main)
+        ledger = read(project, main, active=True)
         assigned = [{'task_id': key, 'task_state': row['state'], 'objective': row['objective'], 'packet': row['packet']}
                     for key, row in ledger['tasks'].items()
                     if row['packet'] and row['packet']['thread_id'] == session
@@ -246,7 +246,7 @@ def context(project, session):
         return ''
     state = info['session']; task = state.get('checkpoint')
     from workflow import read, pending_summary
-    ledger = read(project, session) if info['role'] == 'main' else None
+    ledger = read(project, session, active=True) if info['role'] == 'main' else None
     commitments = pending_summary(ledger) if ledger else None
     next_step = continuation(info, ledger['tasks']) if ledger else {'action': 'none'}
     prefix = ('Vibestack recovery: ' + json.dumps(next_step, ensure_ascii=True) + '. '

@@ -81,7 +81,7 @@ class OutcomeResumeTests(unittest.TestCase):
         with self.assertRaises(v.Conflict):
             self.op('state', state='done', evidence=['One point missing'])
         path = self.fixture.common / 'vibestack/commitments/main-1.json'
-        ledger = json.loads(path.read_text())
+        ledger = w.read(self.root, 'main-1')
         task = ledger['tasks']['chart']
         for key in ('outcome_surface', 'request_kind', 'outcome_check'):
             del task[key]

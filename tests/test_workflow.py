@@ -135,7 +135,7 @@ class WorkflowTests(unittest.TestCase):
                 self.update('route', route='main_tiny', reason='Repeat existing rule', **fields)
         self.update('route', route='main_tiny', targets=1, reason='One direct heading fix')
         path = self.f.common / 'vibestack/commitments/main-1.json'
-        ledger = json.loads(path.read_text())
+        ledger = w.read(self.root, 'main-1')
         del ledger['tasks']['task1']['routing']['targets']
         path.write_text(json.dumps(ledger))
         self.update('document', document_id='help', state='not_needed', evidence=['No procedure change'], next_action='None')
@@ -186,7 +186,7 @@ class WorkflowTests(unittest.TestCase):
         good={'task_id':'task1','packet_id':'packet1','thread_id':'worker-1','worktree':str(Path(self.root).resolve()),'candidate':w.candidate(self.root)}
         self.version=w.verify_return(self.root,'main-1','task1',self.version,good)['version']
         path=self.f.repo/'.git/vibestack/commitments/main-1.json'
-        legacy=json.loads(path.read_text());del legacy['tasks']['task1']['packet']['delivery_evidence']
+        legacy=w.read(self.root, 'main-1');del legacy['tasks']['task1']['packet']['delivery_evidence']
         path.write_text(json.dumps(legacy))
         with self.assertRaises(v.Conflict):self.update('review',evidence=['independent review'])
         row=self.update('packet_state',packet_id='packet1',state='sent',evidence=['observed native return'])
