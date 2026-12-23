@@ -10,9 +10,23 @@ Vibestack makes that last click part of the job.
 
 The agent you talk to is called **Main**. For the export, Main should open the page, apply a filter, download the file and compare it with the visible rows. If Main can only check a local build, you should know exactly which build passed and what still needs checking in production.
 
+## Install in one command
+
+Open a terminal at the root of the project where you want Vibestack. You’ll need macOS or Linux, Git, curl, Python 3.9+ and a repository with at least one commit. [Review the installer](install.py) before running code from GitHub.
+
+```sh
+curl -fsSL https://raw.githubusercontent.com/rgb101593/vibestack/main/install.py | python3 -I -B -
+```
+
+The guide fetches the current GitHub main branch in a temporary folder. It reads the Main chat ID from Codex when available. Otherwise, ask the target chat for its `CODEX_THREAD_ID` and paste it into the prompt. Choose which hooks to add, confirm the target and wait for **Self-test passed**.
+
+Open that chat and type `$vibeon`. For `/vibeon` and automatic recovery, choose both hooks and review project and hook trust in Codex. A fresh installation starts off. No account credentials, second chat or background services are required.
+
+[Installing from inside a Codex chat, an existing clone or a reviewed revision](docs/setup.md)
+
 ## Try it on one small fix
 
-Vibestack ships as a **Codex skill**, Python helpers and optional project hooks. Start with a disposable Git project that has a broken local link. Follow the [setup guide](docs/setup.md) to register your existing Main chat, then send this in that chat.
+Vibestack ships as a **Codex skill**, Python helpers and optional project hooks. Start with a disposable Git project that has a broken local link. After setup, send this in the registered Main chat.
 
 ```text
 $vibeon Fix the broken help link on the settings page.

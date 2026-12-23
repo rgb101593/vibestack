@@ -1,4 +1,41 @@
-# Try the Codex pilot
+# Set up Vibestack in Codex
+
+Use an existing Git project with an initial commit on macOS or Linux. You need Git and Python 3.9 or newer. Run setup once per working copy. A fresh installation needs only your Main chat.
+
+## Guided setup
+
+Review [install.py](../install.py) first. The quick command runs code from the current main branch. It requires curl and a terminal.
+
+```sh
+curl -fsSL https://raw.githubusercontent.com/rgb101593/vibestack/main/install.py | python3 -I -B -
+```
+
+Run it from the target project root. The installer uses a temporary clone and removes it on exit. Confirm the displayed project, Main ID and package digest. To get the ID in a separate terminal, ask the intended Codex chat to run `printenv CODEX_THREAD_ID`. Choose `both`, `activation`, `recovery` or `none`. Declining the final confirmation leaves the target untouched.
+
+## From a Codex chat
+
+For a shell without interactive input, ask the intended Main to run this command from its own project root. It authorizes setup with both project hooks and requires the chat ID in the environment. Supply `--main-thread ID` explicitly if necessary.
+
+```sh
+curl -fsSL https://raw.githubusercontent.com/rgb101593/vibestack/main/install.py | python3 -I -B - --yes --hooks both
+```
+
+## From a reviewed checkout
+
+Clone the repository, review the revision and run the local installer. No download occurs in this mode.
+
+```sh
+python3 -I -B /path/to/vibestack/install.py --project /path/to/test-project
+```
+
+Setup registers Main, installs a project-local skill and appends a managed section to `AGENTS.md`. It uses Git’s local metadata and adds selected entries to `.codex/hooks.json`. Inspect any tracked file changes before committing. The self-test checks package identity, Main ownership, a temporary coordination write and the chosen hook configuration. Native trust and actual chat delivery need a separate check.
+
+- Use `$vibeon` in Main. Reload if Codex has cached its skills. Review project and hook trust in Codex before relying on activation or recovery. The installer never grants trust.
+- Activation recognizes `/vibeon` in chat text. Recovery restores checkpoints after a restart or compaction. Confirm with the small test below.
+- Main asks for missing documentation choices at activation. Executors, scheduled cleanup, publishing and recurring evaluations have separate setup. No private configuration travels with the clone.
+- Repeating setup preserves existing hooks and pairing. Selecting `none` skips adding hooks. A different package requires explicit `--upgrade`. Review the upgrade notes below first. If a later step fails, completed steps may remain. Fix the reported problem and rerun with the same ID. Avoid replacing another Main or editing managed receipts.
+
+## Manual installation
 
 Start in a disposable Git working copy with an initial commit, macOS or Linux, Python 3 and a Codex Main chat for that folder. Run the following in a terminal from the Vibestack checkout. Open a Main chat in the test project and ask it to return its own chat ID from the host or by running `printenv CODEX_THREAD_ID` in that chat’s command environment. Paste the ID it reports in place of `YOUR_MAIN_CHAT_ID` below. A separate terminal can lack that variable. Replace `/path/to/test-project` with the absolute path to your disposable repository.
 
